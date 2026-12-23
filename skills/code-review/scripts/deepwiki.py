@@ -11,6 +11,7 @@ import re
 import time
 
 from review_context import cache_root, digest, gh, load, save
+from review_identity import github_root
 
 
 async def query(repo, question):
@@ -47,8 +48,11 @@ def lookup(repo, question, refresh=False):
     info = gh("api", "--hostname", "github.com", f"repos/{repo}")
     if info.get("visibility") != "public" or info["full_name"].lower() != repo.lower():
         raise ValueError("DeepWiki requires a verified public GitHub repository")
+    root = github_root(info)
+    if root.lower() != repo.lower():
+        return lookup(root, question, refresh)
     answer = asyncio.run(asyncio.wait_for(query(info["full_name"], question), timeout=45))
-    entry = {"repo": repo, "question": question, "fetched_at": time.time(), "answer": answer}
+    entry = {"repo": root, "question": question, "fetched_at": time.time(), "answer": answer}
     save(path, entry)
     return dict(entry, cached=False)
 

@@ -1,9 +1,9 @@
 ---
 name: code-review
 description: >-
-  Use Codex for local Git, commit, branch and PR/MR code review, cached repository analysis,
+  Use Codex for local Git, commit, branch and PR/MR code review, multi-repository projects, fork-aware caching,
   review.json export, inline suggestions and triaging, fixing or replying to review comments.
-  适用于代码审查、提交前自查、审查 PR、处理或回复评审意见、修复 review 问题。
+  适用于代码审查、多仓联合审查、提交前自查、审查 PR、处理或回复评审意见、修复 review 问题。
 ---
 
 # Code review with Codex
@@ -28,8 +28,11 @@ permission to take additional actions.
 ## Review passes
 
 For local Git and checked-out PR reviews, follow the [review pipeline](pipeline.md). Start with
-`scripts/review.py prepare` for the selected comparison. Read or build the architecture and history
-notes, use `show` to inspect each pending unit, then `record` the evidence for it. Consult DeepWiki
+`scripts/review.py prepare` for the selected comparison. When it returns `scope: project`, follow
+[joint review](pipeline.md#joint-review) across the listed members, including unchanged consumers.
+Use the actual PR target for discussions and drafts even when a fork shares its upstream's cache.
+Read or build the architecture and history notes, use `show` to inspect each pending unit, then
+`record` the evidence for it. Consult DeepWiki
 for unresolved public repository questions as described in the pipeline. Run the following passes
 in Codex, including a final cross-file check over all units. For a supplied patch or API-only review,
 apply the passes directly and identify any unavailable context.

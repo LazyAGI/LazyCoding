@@ -20,7 +20,16 @@ from review_context import (
     save,
 )
 from review_diff import batches, parse_patch
+from review_identity import identity
 from review_output import render
+from review_project import (
+    bind_dependencies,
+    checkout,
+    comparisons,
+    discover,
+    fingerprint,
+    joint_run,
+)
 
 DIFF = [
     "-c",
@@ -65,10 +74,12 @@ def untracked():
 def snapshot(args):
     """Read exact commit objects or the requested index/worktree layers."""
     patches = {}
+    details = {}
     if args.pr:
         data = pr_info(args.pr)
         base = revision(data["base"]["sha"])
         head = revision(data["head"]["sha"])
+        details["head_repo"] = (data["head"].get("repo") or {}).get("full_name")
         scope = "pr"
     elif args.commit:
         head = revision(args.commit)
@@ -92,6 +103,8 @@ def snapshot(args):
         head = ref.stdout.strip() or None
         base = head or empty_tree()
         scope = "staged" if args.staged else "uncommitted"
+        if args.context_only:
+            scope = "context"
 
     fork = git("merge-base", base, head).strip() if args.base or args.pr else base
     if scope in ("staged", "uncommitted"):
@@ -100,11 +113,12 @@ def snapshot(args):
             patches["unstaged"] = git(*DIFF, "--")
     elif scope == "worktree":
         patches["worktree"] = git(*DIFF, fork, "--")
-    else:
+    elif scope != "context":
         patches[scope] = git(*DIFF, "--find-renames", fork, head, "--")
     if scope in ("worktree", "uncommitted"):
         patches["untracked"] = "".join(untracked())
     return {
+        **details,
         "scope": scope,
         "pr": args.pr,
         "base_sha": base,
@@ -119,46 +133,47 @@ def empty_tree():
     return oid.decode().strip()
 
 
-def prepare(args):
-    os.chdir(git("rev-parse", "--show-toplevel").rstrip("\n"))
+def collect(args, upstream=None):
     snapshot_info, patches = snapshot(args)
+    snapshot_info.update(identity(args.pr, upstream, args.read_only))
     units = []
     metadata = []
     for layer, patch in patches.items():
         hunks, other = parse_patch(patch)
         metadata.extend({"layer": layer, "change": item} for item in other)
         units.extend({"layer": layer, **unit} for unit in batches(hunks, args.budget))
-    if args.read_only:
-        result = {**snapshot_info, "metadata": metadata, "unit_count": len(units)}
-        if args.unit is not None:
-            if not 1 <= args.unit <= len(units):
-                raise ValueError(f"Requested unit {args.unit} of {len(units)}")
-            return {**result, "unit": args.unit, **units[args.unit - 1]}
-        return {**result, "units": units}
+    return {**snapshot_info, "metadata": metadata}, units
 
-    repo_id = git("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
-    if args.pr:
-        repo_id = "github.com/" + args.pr.split("#")[0].lower()
-    cache = cache_root() / "repos" / digest(repo_id)
+
+def persist(root, args, snapshot_info, units):
+    repo_id = snapshot_info["repo_id"]
+    cache = root / "repos" / digest(repo_id)
     index = architecture(cache, snapshot_info["fork_sha"])
     sample = None
     warning = None
     if args.pr and args.history:
-        repo, number = args.pr.split("#")
+        target, number = args.pr.split("#")
+        repo = repo_id.removeprefix("github.com/") if repo_id.startswith("github.com/") else target
+        current = int(number) if repo.lower() == target.lower() else None
         try:
-            sample = history(cache_root(), repo, int(number), args.history)
+            sample = history(root, repo, current, args.history)
         except (subprocess.SubprocessError, OSError, ValueError) as error:
             warning = f"History unavailable. Verify current rules from source. {error}"
+    elif args.history and repo_id.startswith("github.com/"):
+        # Local reviews can reuse the last completed synthesis without fetching PRs.
+        directory = root / "history" / digest(repo_id.removeprefix("github.com/"))
+        rules = max(directory.glob("*/rules.json"), key=lambda path: path.stat().st_mtime_ns, default=None)
+        if rules and rules.with_name("sample.json").exists():
+            sample = rules.with_name("sample.json")
 
     manifest = {
         **snapshot_info,
         "budget": args.budget,
-        "metadata": metadata,
         "index": str(index),
         "history": str(sample) if sample else None,
         "units": len(units),
     }
-    run = cache / "runs" / digest(json.dumps(manifest, sort_keys=True))
+    run = cache / "runs" / fingerprint(manifest)
     if not (run / "manifest.json").exists():
         for i, unit in enumerate(units, 1):
             save(run / f"unit-{i}.json", unit)
@@ -169,7 +184,69 @@ def prepare(args):
     return result
 
 
+def read_only_result(project, snapshots, units, number):
+    for name, items in units.items():
+        snapshots[name]["unit_count"] = len(items)
+    total = sum(len(items) for items in units.values())
+    if number is not None and not 1 <= number <= total:
+        raise ValueError(f"Requested unit {number} of {total}")
+    if project:
+        result = {"scope": "project", "project": project["id"], "repos": snapshots, "unit_count": total}
+    else:
+        result = snapshots[None]
+    offset = 0
+    for name, items in units.items():
+        if number is None:
+            snapshots[name]["units"] = items
+        elif number <= offset + len(items):
+            if project:
+                result.update(member=name, member_unit=number - offset)
+            return {**result, "unit": number, **items[number - offset - 1]}
+        offset += len(items)
+    return result
+
+
+def prepare(args):
+    root = cache_root()
+    project = discover(args.project)
+    if project:
+        root = root / "projects" / project["id"]
+        members = project["repos"]
+        selected = comparisons(project, args)
+    else:
+        if args.member or args.compare:
+            raise ValueError("--member and --compare require a project")
+        members = {None: {"path": git("rev-parse", "--show-toplevel").rstrip("\n")}}
+        selected = {None: args}
+
+    snapshots, units = {}, {}
+    for name, member in members.items():
+        with checkout(member["path"]):
+            info, units[name] = collect(selected[name], member.get("upstream"))
+        if project and args.read_only:
+            info.update(path=member["path"], depends_on=member["depends_on"])
+        snapshots[name] = info
+    if args.read_only:
+        return read_only_result(project, snapshots, units, args.unit)
+    if project:
+        bind_dependencies(members, snapshots)
+    states = {}
+    for name, member in members.items():
+        with checkout(member["path"]):
+            states[name] = persist(root, selected[name], snapshots[name], units[name])
+    if not project:
+        return states[None]
+    run = joint_run(root, project, states)
+    result = status(run)
+    for name, state in states.items():
+        if "warning" in state:
+            result["repos"][name]["warning"] = state["warning"]
+    return result
+
+
 def context_paths(manifest):
+    if manifest["scope"] == "project":
+        return {key: Path(path) for key, path in manifest["context"].items()}
     paths = {"arch": Path(manifest["index"]).with_name("architecture.json")}
     if manifest["history"]:
         paths["rules"] = Path(manifest["history"]).with_name("rules.json")
@@ -179,47 +256,86 @@ def context_paths(manifest):
 def checkpoint_dir(run, manifest):
     # Rewriting an architecture note or review rule invalidates dependent decisions.
     notes = {k: load(p) for k, p in context_paths(manifest).items() if p.exists()}
-    return run / digest(json.dumps(notes, sort_keys=True))
+    return run / fingerprint(notes)
 
 
 def note_path(run, manifest, name):
     paths = context_paths(manifest)
     if name in paths:
         return paths[name]
-    if name.isdigit() and 1 <= int(name) <= manifest["units"]:
+    if name.isdigit() and 1 <= int(name) <= manifest.get("units", 0):
         return checkpoint_dir(run, manifest) / f"review-{int(name)}.json"
     raise ValueError(f"Unknown checkpoint {name}")
 
 
-def status(run):
+def project_status(run, manifest, include_findings):
+    paths = context_paths(manifest)
+    notes = {key: load(path) for key, path in paths.items() if path.exists()}
+    members, findings, checkpoints = {}, {}, {}
+    for name, member in manifest["repos"].items():
+        state = status(Path(member["run"]), include_findings=True)
+        findings[name] = state.pop("findings")
+        checkpoints[name] = state["checkpoint"]
+        members[name] = {**member, **state}
+    # An amended unit or context note also requires a new cross-repository pass.
+    version = fingerprint([notes, checkpoints, findings])
+    path = run / "checkpoints" / version / "findings.json"
+    result = {
+        "run": str(run),
+        **manifest,
+        "repos": members,
+        "pending": {name: state["pending"] for name, state in members.items() if state["pending"]},
+        "missing_context": sorted(paths.keys() - notes.keys()),
+        "checkpoint": str(path),
+        "cross_pending": not path.exists(),
+    }
+    if include_findings:
+        result["notes"] = notes
+        result["findings"] = {"repos": findings, "cross": load(path)["cross"] if path.exists() else None}
+    return result
+
+
+def status(run, include_findings=False):
     manifest = load(run / "manifest.json")
+    if manifest["scope"] == "project":
+        return project_status(run, manifest, include_findings)
     folder = checkpoint_dir(run, manifest)
     pending = [i for i in range(1, manifest["units"] + 1) if not (folder / f"review-{i}.json").exists()]
     missing = [key for key, path in context_paths(manifest).items() if not path.exists()]
-    return {"run": str(run), **manifest, "pending": pending, "missing_context": missing}
+    result = {"run": str(run), **manifest, "pending": pending, "missing_context": missing}
+    if include_findings:
+        result["checkpoint"] = folder.name
+        result["findings"] = {p.stem: load(p) for p in sorted(folder.glob("review-*.json"))}
+    return result
 
 
 def record(run, name):
     manifest = load(run / "manifest.json")
-    path = note_path(run, manifest, name)
     note = sys.stdin.read().strip()
     if not note:
         raise ValueError("Provide review findings or context on stdin")
+    if manifest["scope"] == "project" and name == "cross":
+        state = project_status(run, manifest, include_findings=True)
+        if state["pending"]:
+            raise ValueError(f"Review outstanding units first: {state['pending']}")
+        path = Path(state["checkpoint"])
+        note = {**state["findings"], "cross": note}
+    else:
+        path = note_path(run, manifest, name)
     save(path, note)
     return {"saved": str(path)}
 
 
 def show(run, name):
-    manifest = load(run / "manifest.json")
     if name == "findings":
-        state = status(run)
-        folder = checkpoint_dir(run, manifest)
-        state["findings"] = {p.stem: load(p) for p in sorted(folder.glob("review-*.json"))}
-        return state
+        return status(run, include_findings=True)
+    manifest = load(run / "manifest.json")
     path = note_path(run, manifest, name)
     if not name.isdigit():
         if path.exists():
             return load(path)
+        if manifest["scope"] == "project":
+            return manifest["repos"]
         if name == "rules":
             return load(Path(manifest["history"]))
         index = load(Path(manifest["index"]))
@@ -239,6 +355,8 @@ def show(run, name):
 
 def draft(run, report_path):
     state = status(run)
+    if state["scope"] == "project":
+        raise ValueError("Render each member report from its own checkout and run")
     if state["scope"] not in ("pr", "branch", "commit"):
         raise ValueError("GitHub drafts require a committed comparison")
     if state["pending"]:
@@ -257,13 +375,27 @@ def draft(run, report_path):
     if digest(patch) != state["diffs"][state["scope"]]:
         raise ValueError("Current comparison differs from the original patch")
     hunks, _ = parse_patch(patch)
-    return render(hunks, report, head)
+    result = render(hunks, report, head)
+    if state["pr"]:
+        result["pr"] = state["pr"]
+    return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
     prep = commands.add_parser("prepare", help="Snapshot the requested Git changes")
+    prep.set_defaults(context_only=False)
+    prep.add_argument("--project", type=Path, help="Project directory or explicit project.json")
+    prep.add_argument("--member", help="Focus a project review on one member")
+    prep.add_argument(
+        "--compare",
+        nargs=3,
+        action="append",
+        default=[],
+        metavar=("MEMBER", "BASE", "HEAD"),
+        help="Add a member-specific comparison (repeatable)",
+    )
     target = prep.add_mutually_exclusive_group()
     target.add_argument("--base", help="Target branch or SHA for a merge-base comparison")
     target.add_argument("--pr", help="GitHub owner/repo#number, with both SHAs available locally")
@@ -273,14 +405,18 @@ def main():
     prep.add_argument("--head", help="Branch head for --base, default HEAD")
     prep.add_argument("--worktree", action="store_true", help="Include local edits against --base")
     prep.add_argument("--budget", type=int, default=60000, help="Diff characters per unit")
-    prep.add_argument("--history", type=int, default=5, help="Merged PRs to sample for --pr")
+    prep.add_argument(
+        "--history", type=int, default=5, help="Merged PRs to sample for --pr, 0 disables history"
+    )
     prep.add_argument("--read-only", action="store_true", help="Print numbered units without caching")
     prep.add_argument("--unit", type=int, help="Print one unit in read-only mode, starting at 1")
     for command in ("status", "show", "record", "render"):
         sub = commands.add_parser(command)
         sub.add_argument("run", type=Path)
         if command in ("show", "record"):
-            sub.add_argument("name", help="Unit number, arch, rules, or findings (show only)")
+            sub.add_argument(
+                "name", help="Unit number, arch, rules, contracts, cross (record), findings (show)"
+            )
         if command == "render":
             sub.add_argument("report", type=Path)
     args = parser.parse_args()

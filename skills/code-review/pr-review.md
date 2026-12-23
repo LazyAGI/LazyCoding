@@ -23,6 +23,9 @@ count. Use the pinned commits in a verified local repository or an isolated chec
 the base and PR head refs from the verified base repository and confirm both object IDs. For GitHub,
 run the [review pipeline](pipeline.md) with `prepare --pr "$repo#$pr"`. For other hosts use
 `prepare --base "$base_sha" --head "$head_sha"`. Compare from the merge base to the PR head.
+For a project, complete the [joint review](pipeline.md#joint-review) and take `$run` from the
+target member. Keep `$repo` and `$pr` bound to the requested PR throughout. Verify the draft's
+`pr` against them even when `repo_id` names a shared fork upstream.
 
 ```sh
 git diff --find-renames "$base_sha...$head_sha" --

@@ -1,7 +1,8 @@
 # Local review
 
-Work in the requested repository. Record its root, branch (or detached HEAD), HEAD SHA and dirty paths
-before choosing the comparison.
+Check for a [project manifest](pipeline.md#select-the-cache) from the requested directory.
+For each participating checkout, record its root, branch (or detached HEAD), HEAD SHA and dirty
+paths before choosing the comparison.
 
 ```sh
 git rev-parse --show-toplevel
@@ -54,7 +55,8 @@ use the `codex exec` example below. [Codex CLI reference](https://developers.ope
 
 For a requested `review.json`, use the [JSON schema](assets/review.schema.json). Return the object directly
 when the caller captures the final message, or write it to the requested path outside the diff being reviewed.
-A plain chat review can return findings directly.
+A plain chat review can return findings directly. For a project, use a separate report per reviewed
+member. Keep repository-relative anchors and identify other affected members in the evidence.
 
 - Copy `base_sha` and `head_sha` from preparation into `pr_info`. Record the branch, comparison base,
   scope and change summary. Identify dirty snapshots in the scope. Use `null` for unavailable revisions.

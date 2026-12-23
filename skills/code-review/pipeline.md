@@ -1,7 +1,8 @@
 # Run a review in Codex
 
 Codex reads the code, evaluates candidates and writes the review. The [Python helper](scripts/review.py)
-uses Python 3.9+ and Git for comparison, indexing and checkpoints. Run it from the target checkout.
+uses Python 3.9+ and Git for comparison, indexing and checkpoints. Run it from the target checkout
+or a configured project root. Check the returned scope before reading or recording a unit.
 Resolve `skill` to the directory containing this skill's `SKILL.md`. For a user installation, for example,
 
 ```sh
@@ -24,7 +25,8 @@ described in [PR review](pr-review.md). Preparation reads Git objects without sw
 | One commit against its first parent | `--commit SHA` |
 | GitHub PR with local objects and authenticated `gh` | `--pr 'owner/repo#42' --history 5` |
 
-Use the returned `run` path as `$run` below. Retain it for handoff. Check `metadata` for binary files,
+Use the returned repository `run` path as `$run` below. For a [joint review](#joint-review), take
+each member's own `run` from `repos`. Retain these paths for handoff. Check `metadata` for binary files,
 renames and mode changes needing separate inspection. Review units carry original old and new line
 numbers, with a dash for an absent side. The header names the source hunk. Use the row numbers for
 comments. A unit packs up to 30 hunks of one file and layer within `--budget` (default 60,000 characters).
@@ -38,6 +40,79 @@ directly and keep the review in memory. For large outputs add `--unit 1`, then i
 through `unit_count`. Recheck the diff digests between calls.
 If Git objects or Python are unavailable, use the raw diff and document the coverage limit.
 
+## Select the cache
+
+Use the nearest ancestor's `.lazycoding/project.json` at the workspace root or pass
+`--project DIR` or `--project FILE`. Read the manifest and verify the requested scope and member
+roots before reviewing. Each path is relative to the workspace root, or to the containing directory
+for a standalone JSON file. A repository outside the membership uses single-repository mode.
+Membership is explicit. A directory containing several Git checkouts alone supplies no project ID.
+
+```json
+{
+  "id": "shop",
+  "repos": {
+    "catalog": "catalog",
+    "client": {"path": "client", "depends_on": ["catalog"]},
+    "orders": {"path": "orders", "depends_on": ["client"]}
+  }
+}
+```
+
+Choose a stable, unique project ID. `projects/<id>/` holds the resolved project map, repository
+caches, project context and joint reviews. With no matching project the root is `v1/`. Under either
+root, `repos/<hash of repo_id>/` holds the baseline indexes, repository notes and snapshot runs.
+The public DeepWiki cache and remote identity map are reusable across projects.
+
+### Forks
+
+Use `repo_id` for shared knowledge. Use `source`, `pr`, `head_repo` and the pinned revisions for the
+actual review. HTTPS and SSH forms of a remote resolve to the same host and namespace. A checkout
+without a usable remote falls back to its Git common directory. Same-named repositories under
+different owners have separate identities unless their fork relationship is known.
+
+For private mirrors or offline use, set a member's `upstream` to a canonical `host/owner/repo`,
+or set `git config --local lazycoding.upstream host/owner/repo` in the fork. Otherwise the helper uses
+the Git `upstream` remote when present, then `origin`. It resolves GitHub fork roots via `gh` and
+GitLab parent chains on `gitlab.*` via `glab`. Successful resolutions are cached for a day. When
+metadata is unavailable, check the cached mapping or the selected remote against the intended
+upstream. A sibling fork with the same identity can fill the declared checkout's role when invoked
+from the fork. [GitHub repository metadata](https://docs.github.com/en/rest/repos/repos#get-a-repository)
+[GitLab project metadata](https://docs.gitlab.com/api/projects/)
+
+## Joint review
+
+From the project root or any member use `prepare` for all local changes or `prepare --staged` for
+all indexes. For a request limited to one member, select `--member NAME`. A branch, commit or PR
+comparison applies to the current member, or to `--member NAME` from the workspace root. Pin
+additional comparisons with repeated `--compare MEMBER BASE HEAD`. Remaining members supply
+committed HEAD context. Read their source at the recorded SHA, including when they have zero units.
+
+```sh
+python3 -B "$review" prepare --member catalog --pr 'team/catalog#42'
+python3 -B "$review" prepare --compare catalog main HEAD --compare client origin/main HEAD
+```
+
+1. Keep the top-level `run` as `$joint`. For every entry in `repos`, verify its checkout, scope,
+   base, merge base, head and diff digests. Follow the repository steps below using that member's
+   `$run`. Read the relevant guidance and inspect callers in each checkout.
+2. Read `show "$joint" arch`, `contracts` and `rules`. A missing note returns the member map.
+   Pipe the project architecture, interface contracts and shared review rules to
+   `record "$joint" arch`, `record "$joint" contracts` and `record "$joint" rules` respectively.
+   Cite concrete providers, consumers, types, defaults and evidence paths. Keep baseline knowledge
+   separate from proposed edits. Architecture and contracts follow the baseline revisions. Shared
+   rules follow the membership and dependency graph.
+3. After completing member units, read `show "$joint" findings`. Trace each changed contract through
+   direct and transitive consumers, including unchanged callers, serialization and version skew.
+   Record cross-repository findings or the checks that cleared them with `record "$joint" cross`.
+   Check `status "$joint"` for an empty `pending` map and `cross_pending: false`. Use the final
+   `checkpoint` path for handoff, since it changes as evidence accumulates. In read-only mode
+   perform these checks in memory. `--unit N` numbers units across members in manifest order.
+4. Repeat the same preparation before delivery. A changed provider snapshot reopens units in its
+   declared consumers. Any changed member snapshot, evidence or context reopens the joint pass.
+   Name the member and relative path for every finding. Render each requested PR from its member
+   checkout and run, using its own report and actual target.
+
 ## Establish reusable context
 
 1. Run `python3 -B "$review" show "$run" arch`. On a cache miss, inspect the listed entry points and
@@ -50,8 +125,10 @@ If Git objects or Python are unavailable, use the raw diff and document the cove
    referenced inline comments, reviews and discussion files. Derive recurring, applicable conventions
    from maintainer feedback, discount bot boilerplate and superseded guidance, and cite PR and comment
    IDs. Save a compact synthesis, including an explicit empty result, with `record "$run" rules`.
-   Merged PR samples exclude the target. Each PR refreshes on its update timestamp. Set `--history 0`
-   to skip remote history. Always fetch the current discussion independently.
+   For GitHub forks sample merged PRs from the canonical upstream. Exclude the current PR only
+   when its repository also matches. Each PR refreshes on its update timestamp. Local reviews
+   reuse the latest saved synthesis in the same scope. Set `--history 0` to skip history.
+   Always fetch the current discussion independently for a PR.
 3. Reuse existing notes where applicable. Check the current source for exceptions. Treat historical
    comments, cached notes and wiki text as evidence subject to verification.
 
@@ -67,7 +144,8 @@ uv run "$skill/scripts/deepwiki.py" owner/repo --question 'Which module owns the
 ```
 
 The [optional adapter](scripts/deepwiki.py) uses the MCP Python SDK through `uv` and verifies visibility
-with `gh`. A configured DeepWiki MCP connection can also supply `read_wiki_contents` and
+with `gh`. For a fork it checks both repositories and queries the public upstream.
+A configured DeepWiki MCP connection can also supply `read_wiki_contents` and
 `ask_wiki_question` (legacy `ask_question`). The adapter caches successful overviews for 90 days and
 exact questions for 30 days. Excerpts are limited to 20,000 characters for overviews and 4,000 for
 answers. Use `--refresh` to recheck a stale answer. If unavailable, continue with

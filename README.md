@@ -38,6 +38,9 @@ repository integration or an authenticated host CLI such as `gh`. Feedback stays
 The [review pipeline](skills/code-review/pipeline.md) caches architecture notes, public declarations
 and historical review rules. It groups small hunks, splits large ones and validates inline suggestions
 against the reviewed diff. DeepWiki lookups are optional for public repositories.
+Add [`.lazycoding/project.json`](skills/code-review/pipeline.md#select-the-cache) to a workspace for
+joint reviews across repositories. Standalone reviews use repository scope. Forks share upstream
+knowledge while each PR keeps its own target, revisions and draft comments.
 
 | Workflow | Example Codex prompt |
 | --- | --- |
