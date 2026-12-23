@@ -1,0 +1,4 @@
+interface:
+  display_name: "Codex Code Review"
+  short_description: "Review Git changes and PRs, verify findings, and fix feedback"
+  default_prompt: "Use $code-review to review my uncommitted changes and report verified findings with file and line references."

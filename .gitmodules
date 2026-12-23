@@ -1,3 +1,0 @@
-[submodule "lazyllm"]
-	path = lazyllm
-	url = https://github.com/LazyAGI/LazyLLM.git

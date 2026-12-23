@@ -1,168 +1,80 @@
-# review-local: Full Workflow
+# Local review
 
-`lazyllm review-local` runs AI review on a local git repository. It uses `git merge-base` to compute the diff of the current branch against a base branch, then writes results to a JSON file.
+Work in the requested repository. Record its root, branch (or detached HEAD), HEAD SHA and dirty paths
+before choosing the comparison.
 
----
-
-## All flags
-
-```
-lazyllm review-local
-  --repo-path PATH      Path to local git repo (default: current directory)
-  --base BRANCH         Base branch to diff against (default: main)
-  --no-uncommitted      Exclude uncommitted changes (default: include)
-  --source SOURCE       LLM source (default: claude)
-  --model MODEL         Model name (default: claude-opus-4-6)
-  --base-url URL        Proxy / custom API base URL
-  --language cn|en      Review output language (default: cn)
-  --output PATH         Output JSON path (default: review.json)
-  --clear-checkpoint    Clear checkpoint and restart from scratch
+```sh
+git rev-parse --show-toplevel
+git branch --show-current
+git rev-parse --verify HEAD
+git status --short --untracked-files=all
 ```
 
----
+## Choose the snapshot
 
-## Typical usage
+Use the user's base or the verified target branch, usually `origin/main` or `main`. For a branch review
+resolve the base and HEAD to commits and compute their common ancestor with `git merge-base "$base" "$head"`.
+Use the resulting SHA as `$fork`. If the target is ambiguous or history is missing, resolve that before
+claiming branch coverage. An uncommitted-only review needs no target branch.
 
-### Pre-commit self-review
+| Scope | Evidence |
+| --- | --- |
+| Local changes against a base (default for a branch with local edits) | `git diff --find-renames "$fork" --` plus untracked files. Inspect the index separately for staged changes masked by later edits. |
+| Committed branch changes only | `git diff --find-renames "$fork" "$head" --`. Read source and tests at the pinned HEAD. |
+| Uncommitted changes only | `git diff --cached --` and `git diff --` plus untracked files. Reconcile the index with the working copy. |
+| Staged changes only | `git diff --cached --`. Read index content with `git show ":$path"`. |
+| One commit | `git show --format=fuller --find-renames --diff-merges=first-parent "$commit" --`. Inspect the named commit and its parent, using the first parent for a merge unless specified. |
+| Supplied patch | Read all provided hunks. State which revision and caller context can be verified. |
 
-```bash
-cd /path/to/my-project
-lazyllm review-local --base main --output review.json
+For scopes that include the working tree, read relevant untracked files listed by
+`git ls-files --others --exclude-standard -z` as additions.
+Keep staged and worktree locations distinct when their contents differ. In an unborn repository use
+the index and working tree against an empty starting state. For committed snapshots use
+`git show "$head:$path"` and `git grep` at that revision to avoid mixing in unrelated edits.
+Preserve the index and worktree. Check that selected contents still match before reporting.
+
+Run the [review passes](SKILL.md#review-passes) directly in the current Codex session. If the user supplies
+a standalone CLI review, verify its findings against the selected snapshot.
+
+## Standalone CLI examples
+
+From a terminal, choose one command for a native Codex review of uncommitted edits, a branch or a commit.
+
+```sh
+codex review --uncommitted
+codex review --base main
+codex review --commit HEAD
 ```
 
-### Committed changes only (ignore working tree)
+The scope flags and a custom review prompt are mutually exclusive. To invoke the full skill from a script,
+use the `codex exec` example below. [Codex CLI reference](https://developers.openai.com/codex/cli/reference/)
 
-```bash
-lazyllm review-local --base main --no-uncommitted --output review.json
+## Structured output
+
+For a requested `review.json`, use the [JSON schema](assets/review.schema.json). Return the object directly
+when the caller captures the final message, or write it to the requested path outside the diff being reviewed.
+A plain chat review can return findings directly.
+
+- Record the branch, comparison base, resolved head, scope and change summary in `pr_info`. Identify dirty
+  snapshots in the scope. Use `null` for unavailable revisions. Report checks and limitations even on a clean review.
+- Assign a unique integer `id` to each issue. Use a repository-relative `file`, one-based `line` and
+  `RIGHT` for additions or `LEFT` for deletions. Set both line and side to `null` for a general issue.
+- Use the severity definitions in the skill. Derive `stats` from the final `issues` array.
+  A clean review has an empty array and zero counts. A partial review identifies the missing evidence in
+  `limitations`.
+
+With the skill installed in the user skill directory, run this from the target repository.
+Choose a fresh report path. The CLI writes the final message on behalf of the read-only session.
+
+```sh
+skill_dir="$HOME/.agents/skills/code-review"
+codex exec --sandbox read-only \
+  --output-schema "$skill_dir/assets/review.schema.json" \
+  --output-last-message ../review.json \
+  'Use $code-review to review only uncommitted changes. Return the structured review as JSON.'
 ```
 
-### Diff against a non-main base branch
+Use `codex exec` for schema output. The CLI's `--json` option streams execution events.
+[Structured output with Codex](https://developers.openai.com/codex/noninteractive/)
 
-```bash
-lazyllm review-local --base develop --output review.json
-```
-
----
-
-## review.json structure
-
-```json
-{
-  "instructions": "...(AI processing guide — follow directly)",
-  "pr_info": {
-    "branch": "feature/xxx",
-    "base": "main",
-    "summary": "AI-generated summary of this change"
-  },
-  "stats": {
-    "total": 5,
-    "critical": 1,
-    "normal": 3,
-    "suggestion": 1
-  },
-  "issues": [
-    {
-      "id": 1,
-      "file": "src/foo.py",
-      "line": 42,
-      "severity": "critical",
-      "category": "correctness",
-      "problem": "Description of the problem",
-      "suggestion": "Suggested fix"
-    }
-  ]
-}
-```
-
-**Severity levels:**
-- `critical`: must fix (logic errors, security vulnerabilities, data-loss risk)
-- `normal`: should fix (performance, maintainability)
-- `suggestion`: optional improvement
-
-**Categories:**
-`correctness` / `performance` / `architecture` / `style` / `maintainability`
-
----
-
-## Full AI processing workflow
-
-### Step 1: Read and understand issues
-
-Read `review.json`. Check `stats` for scale, then go through `issues` one by one.
-
-### Step 2: Process by priority
-
-```
-critical → normal → suggestion
-```
-
-### Step 3: Judge each issue
-
-| Situation | Judgment | Action |
-|-----------|----------|--------|
-| Real bug or security issue | Reliable | Fix the code |
-| Already fixed elsewhere | Not Reliable | Record, skip |
-| AI misunderstood the logic | Not Reliable | Record rejection reason |
-| Pre-existing issue (not introduced by this change) | **Reliable** | Fix if trivial; if complex, skip for now but **mark as Reliable (pre-existing, deferred) in report** |
-| Style conflict with project conventions | Not Reliable | Record, skip |
-
-### Step 4: Locate and fix
-
-Use `file` + `line` to locate the code, apply the fix guided by `suggestion`:
-- Only change code directly related to the issue
-- Do not introduce unrelated logic changes
-- Preserve the existing code style
-
-### Step 5: Generate report
-
-```markdown
-# Review Fix Report
-
-## Overview
-- Issues scanned: N (critical: X, normal: Y, suggestion: Z)
-- Fixed: A | Rejected: B (Not Reliable) | Deferred (pre-existing, reliable): D | Skipped: C (suggestion, optional)
-
-## Fixed issues
-
-### [critical] Issue #1 — src/foo.py:42
-**Problem**: Null dereference — crashes when result is None
-**Fix**: Added None guard, returns default value
-
-### [normal] Issue #3 — src/bar.py:88
-**Problem**: Connection created inside loop, poor performance
-**Fix**: Moved connection creation outside the loop
-
-## Rejected issues
-
-### Issue #2 — Not Reliable
-**Reason**: False positive — the variable is guaranteed non-null by the caller at caller.py:15
-
-## Unresolved issues (suggestion level, optional)
-- Issue #5: Consider adding type annotations (low priority, can be addressed later)
-```
-
----
-
-## Resuming from a checkpoint
-
-`review-local` saves checkpoints automatically. If interrupted, just re-run the same command to resume.
-
-Force a full restart:
-
-```bash
-lazyllm review-local --base main --clear-checkpoint --output review.json
-```
-
----
-
-## Next step: Fix issues from review.json
-
-Once you have `review.json`, use the fix skill to judge, fix, and report all issues:
-
-→ Follow **[fix_bug.md — Mode A: Local Review](fix_bug.md)**
-
-Key points of the fix workflow:
-- Create `fix_progress.md` first to track every issue in real time — prevents data loss from long context
-- Judge each issue (Reliable / Not Reliable / Reliable pre-existing deferred) before fixing
-- Process by priority: `critical` → `normal` → `suggestion`
-- Generate the final report by reading `fix_progress.md`, not from memory
+For a subsequent request to fix findings, pass the report to [review follow-up](fix_bug.md).

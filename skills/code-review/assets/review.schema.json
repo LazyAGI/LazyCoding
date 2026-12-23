@@ -1,0 +1,55 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["pr_info", "stats", "issues", "checks", "limitations"],
+  "properties": {
+    "pr_info": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["branch", "base", "base_sha", "head_sha", "scope", "summary"],
+      "properties": {
+        "branch": { "type": ["string", "null"] },
+        "base": { "type": ["string", "null"] },
+        "base_sha": { "type": ["string", "null"] },
+        "head_sha": { "type": ["string", "null"] },
+        "scope": { "type": "string" },
+        "summary": { "type": "string" }
+      }
+    },
+    "stats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["total", "critical", "normal", "suggestion"],
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "critical": { "type": "integer", "minimum": 0 },
+        "normal": { "type": "integer", "minimum": 0 },
+        "suggestion": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "issues": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "file", "line", "side", "severity", "category", "problem", "evidence", "suggestion"],
+        "properties": {
+          "id": { "type": "integer", "minimum": 1 },
+          "file": { "type": "string" },
+          "line": { "type": ["integer", "null"], "minimum": 1 },
+          "side": { "type": ["string", "null"], "enum": ["LEFT", "RIGHT", null] },
+          "severity": { "type": "string", "enum": ["critical", "normal", "suggestion"] },
+          "category": {
+            "type": "string",
+            "enum": ["correctness", "performance", "architecture", "style", "maintainability"]
+          },
+          "problem": { "type": "string" },
+          "evidence": { "type": "string" },
+          "suggestion": { "type": "string" }
+        }
+      }
+    },
+    "checks": { "type": "array", "items": { "type": "string" } },
+    "limitations": { "type": "array", "items": { "type": "string" } }
+  }
+}

@@ -4,6 +4,10 @@ Agent skills for planning work, writing technical designs, implementing changes,
 
 ## Skills
 
+To use a Codex skill, copy its complete directory into `.agents/skills/` in your project or
+`~/.agents/skills/` for your account. Include the templates, references and interface metadata.
+[Codex skill discovery](https://developers.openai.com/codex/skills/)
+
 ### [Plan and orchestrate](skills/plan-and-orchestrate/SKILL.md)
 
 Use `$plan-and-orchestrate` to turn a complex task into a phased plan with acceptance criteria.
@@ -26,19 +30,20 @@ End-to-end coding workflow: task kickoff → coding standards → pre-commit che
 | [b-coding-standards.md](skills/coding/b-coding-standards.md) | 9 quality rules (B.1–B.9) with Bad/Good examples — load in full during coding |
 | [c-pre-commit.md](skills/coding/c-pre-commit.md) | Self-review checklist, task-type checks, version control |
 
-### Code Review (`skills/code-review/`)
+### [Code review](skills/code-review/SKILL.md)
 
-AI-powered code review and bug fixing using the `lazyllm review` CLI.
+Use `$code-review` in Codex to inspect changes, trace affected callers, check test coverage and
+verify findings against the base revision. Local reviews use Git. Remote reviews use a connected
+repository integration or an authenticated host CLI such as `gh`. Feedback stays local by default.
 
-| Skill | Description |
-|-------|-------------|
-| [SKILL.md](skills/code-review/SKILL.md) | Entry point — installation, model config, and all scenarios |
-| [local-review.md](skills/code-review/local-review.md) | Review your own local changes before pushing (`lazyllm review-local`) |
-| [pr-review.md](skills/code-review/pr-review.md) | Run multi-round AI review on a remote PR and post comments back to GitHub/GitLab/Gitee |
-| [fix_bug.md](skills/code-review/fix_bug.md) | Fix bugs from review results — supports both local `review.json` and online PR comments |
+| Workflow | Example Codex prompt |
+| --- | --- |
+| [Local changes and structured output](skills/code-review/local-review.md) | `$code-review Review my branch against main, including local edits, and save review.json.` |
+| [Pull requests](skills/code-review/pr-review.md) | `$code-review Review PR #42 in owner/repo and preview the inline comments.` |
+| [Follow-up](skills/code-review/fix_bug.md) | `$code-review Verify each issue in review.json, fix confirmed bugs, and report the tests and rejected claims.` |
 
 ## Philosophy
 
 - **Write better code**: guide the AI to produce professional, clean, and minimal implementations
-- **Review strictly**: catch real issues with multi-round LLM review, not just style linting
+- **Review strictly**: trace concrete failures across files and check each claim against the code
 - **Fix systematically**: triage every review comment, apply reliable fixes, reject false positives with reasoning

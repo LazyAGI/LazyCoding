@@ -1,202 +1,82 @@
-# PR Review: Full Workflow
+# Pull request review
 
-`lazyllm review` runs multi-round AI review on a remote PR (GitHub / GitLab / Gitee / GitCode) and optionally posts comments back to the PR.
+Use Codex for the review and the host for revision data, discussions and requested publication.
+Identify the host, base repository and PR or MR number from the request or verified remote.
+Use a connected integration or authenticated CLI. For GitLab, Gitee or GitCode use the corresponding
+host's changed files, revisions, discussions and diff-position APIs.
 
----
+## Pin the comparison
 
-## Authentication
+On GitHub, set `repo` to the verified `owner/name` and `pr` to the number. Read the description, target
+and source refs, both SHAs and the expected file count. The source may belong to a fork.
 
-### Option 1: gh CLI (GitHub — recommended)
-
-```bash
-# One-time login
-gh auth login
-
-# Then just run — no token config needed
-lazyllm review --pr 42 --repo owner/repo
+```sh
+gh api "repos/$repo/pulls/$pr" \
+  --jq '{title,body,state,base:.base.ref,base_sha:.base.sha,source:.head.repo.full_name,head:.head.ref,head_sha:.head.sha,changed_files}'
+gh api --paginate "repos/$repo/pulls/$pr/files?per_page=100" \
+  --jq '.[] | [.status, .previous_filename, .filename] | @tsv'
+gh pr diff "$pr" --repo "$repo" --color never
 ```
 
-The tool calls `gh auth token` automatically.
+Check that the revisions still match after collection. Compare the file list and patch with the expected
+count. For missing or truncated hunks, use the pinned commits in a verified local repository or an isolated
+checkout. When both commits are available, compare from their merge base to the PR head.
 
-### Option 2: Environment variable
-
-```bash
-# GitHub
-export GITHUB_TOKEN=ghp_xxx
-# or
-export GH_TOKEN=ghp_xxx
-
-# GitLab
-export GITLAB_TOKEN=glpat-xxx
-
-# Gitee
-export GITEE_TOKEN=xxx
-
-# GitCode
-export GITCODE_TOKEN=xxx
+```sh
+git diff --find-renames "$base_sha...$head_sha" --
+git show "$head_sha:$path"
 ```
 
-### Option 3: GitHub App (CI / automation)
+Inspect the PR head's source, callers, tests and relevant CI results. A local checkout can be on a different
+branch or include unrelated changes. Read the base version for disputed behavior. Check renamed paths,
+deletions, binaries and submodule updates explicitly. If material is inaccessible, report the gap.
 
-For running as a GitHub App in CI:
+## Read discussions and review
 
-```bash
-# Default private key path: ~/.config/lazyllm/github-app-private-key.pem
-# Or override via env var:
-export GITHUB_APP_PRIVATE_KEY_PATH=/path/to/private-key.pem
+Use the integration's paginated review threads or fetch all pages with the API. Include inline comments
+and replies, overall reviews and relevant conversation comments. Use thread metadata for resolved or
+outdated status when available. The rendered PR page can hide older conversations.
+
+```sh
+gh api --paginate "repos/$repo/pulls/$pr/comments?per_page=100"
+gh api --paginate "repos/$repo/pulls/$pr/reviews?per_page=100"
+gh api --paginate "repos/$repo/issues/$pr/comments?per_page=100"
 ```
 
-Programmatic usage:
+Run the [review passes](SKILL.md#review-passes). Check existing feedback against the current patch.
+Mark findings already covered by a thread and retain any new evidence. Return the review locally by default.
+When the request is to handle received feedback, use [review follow-up](fix_bug.md).
 
-```python
-import lazyllm
-git = lazyllm.Git(
-    backend='github',
-    app_id='123456',
-    installation_id=789,
-    private_key_path='/path/to/key.pem',
-    repo='owner/repo',
-)
-```
+## Publish requested feedback
 
----
+1. Confirm the user requested publication on this target. Refresh base, head, diff anchors and discussions.
+   If revisions moved, re-review affected code. If another review already covers a point, omit the duplicate.
+2. Anchor additions on the right and deletions on the left using the host's diff and line numbering.
+   Put unanchored issues and cross-file findings in the review body. Keep each inline comment independently
+   actionable. Use the requested review action, defaulting to a comment when asked to post feedback.
+3. Submit one review when supported. On GitHub build a separate JSON payload from the verified findings
+   using a JSON serializer. Set `commit_id` to the reviewed head SHA. Include only valid inline positions.
 
-## All flags
+   ```json
+   {
+     "commit_id": "<reviewed head SHA>",
+     "event": "COMMENT",
+     "body": "The new importer drops the last row of a full batch.",
+     "comments": [
+       {
+         "path": "src/importer.py",
+         "line": 42,
+         "side": "RIGHT",
+         "body": "With 100 rows and a batch size of 100, the exclusive upper bound skips row 100. Include the full final batch and assert its row count."
+       }
+     ]
+   }
+   ```
 
-```
-lazyllm review
-  --pr NUMBER           PR number (required)
-  --repo OWNER/NAME     Repository (default: LazyAGI/LazyLLM)
-  --backend BACKEND     github/gitlab/gitee/gitcode (auto-detect)
-  --source SOURCE       LLM source (default: claude)
-  --model MODEL         Model name (default: claude-opus-4-6)
-  --base-url URL        Proxy / custom API base URL
-  --language cn|en      Review output language (default: cn)
-  --post                Post comments to the PR (default: off)
-  --keep-clone          Keep the cloned repo directory after review
-  --clear-checkpoint    Clear checkpoint and restart
-  --refresh-diff        Fetch latest PR head SHA and diff
-  --resume-from STAGE   Resume from a specific stage
-  --max-history-prs N   Max historical PRs to analyze for review spec (default: 20)
-  --arch-cache PATH     Path to architecture doc cache JSON
-  --spec-cache PATH     Path to review spec cache JSON
-```
+   ```sh
+   gh api --method POST "repos/$repo/pulls/$pr/reviews" --input "$payload"
+   ```
 
----
-
-## Typical usage
-
-### Local preview — no posting
-
-```bash
-lazyllm review --pr 42 --repo myorg/myrepo
-```
-
-Prints the review summary and issue count to the terminal; no comments are posted.
-
-### Post comments to the PR
-
-```bash
-lazyllm review --pr 42 --repo myorg/myrepo --post
-```
-
-### Use a proxy or alternative model
-
-```bash
-export LAZYLLM_OPENAI_API_KEY=your-key
-lazyllm review --pr 42 --repo myorg/myrepo \
-  --source openai --model gpt-4o \
-  --base-url https://your-proxy.com/v1/
-```
-
-### English output
-
-```bash
-lazyllm review --pr 42 --repo myorg/myrepo --language en
-```
-
----
-
-## Review pipeline stages
-
-| Stage | Description |
-|-------|-------------|
-| `clone` | Clone repo, fetch diff |
-| `arch` | Analyze overall repo architecture |
-| `spec` | Extract review standards from historical PRs |
-| `pr_summary` | Generate a summary of this PR |
-| `r1` | Round 1: hunk-by-hunk initial review |
-| `r2` | Round 2: design doc + deep analysis |
-| `r3` | Round 3: cross-file correlation analysis |
-| `final` | Aggregate, deduplicate, produce final comments |
-| `upload` | Post comments to PR (`--post` only) |
-
-Checkpoints are saved at `~/.lazyllm/review/cache/<repo>/<pr>/checkpoint.json`.
-
-### Resuming from a checkpoint
-
-```bash
-# Restart from r1 (keeps clone/arch/spec cache)
-lazyllm review --pr 42 --repo owner/repo --resume-from r1
-
-# PR has new commits — refresh diff
-lazyllm review --pr 42 --repo owner/repo --refresh-diff
-
-# Full restart
-lazyllm review --pr 42 --repo owner/repo --clear-checkpoint
-```
-
----
-
-## Reusing arch and spec cache across PRs
-
-When reviewing multiple PRs in the same repo, reuse the architecture and spec cache to skip those stages:
-
-```bash
-# Cache is saved automatically on first run.
-# For subsequent PRs, point to the cached files:
-lazyllm review --pr 43 --repo owner/repo \
-  --arch-cache ~/.lazyllm/review/cache/owner_repo/arch.json \
-  --spec-cache ~/.lazyllm/review/cache/owner_repo/spec.json
-```
-
----
-
-## Output
-
-Terminal output:
-
-```
-Reviewing PR #42 on owner/repo (model=claude-opus-4-6, language=cn)...
---- Review result ---
-<PR summary>
-Total issues: 8, posted: 8
-```
-
-- `Total issues`: number of issues found
-- `posted`: comments successfully posted to the PR (`--post` only)
-
----
-
-## Troubleshooting
-
-**401 Unauthorized**
-
-```
-GitHub API returned 401 Unauthorized.
-Please authenticate by running: gh auth login
-```
-
-→ Run `gh auth login` or set `GITHUB_TOKEN`.
-
-**No token found**
-
-```
-No token for backend 'github'. Set token=... or env ('GITHUB_TOKEN', 'GH_TOKEN')
-```
-
-→ Set the corresponding environment variable or use `gh auth login`.
-
-**Review interrupted**
-
-Just re-run the same command — the checkpoint will resume from where it left off.
+4. Record returned IDs and URLs. For a timeout, partial success or invalid position, re-read the server's
+   reviews and threads before retrying. Submit only missing items at valid positions. Report how many
+   findings were published, already covered or left as drafts, with any failures.
