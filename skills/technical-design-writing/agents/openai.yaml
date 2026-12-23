@@ -1,0 +1,4 @@
+interface:
+  display_name: "技术架构方案写作"
+  short_description: "分两阶段撰写和盲审技术方案，粗稿审架构取舍，细稿审实现契约与验收条件"
+  default_prompt: "使用 $technical-design-writing 先调研、再设计、最后成文。概要稿用架构图和关键路径图说明分工与取舍，独立盲审后再细化。详细稿另启盲审，核对可实施性、验收条件与语言严谨性。"

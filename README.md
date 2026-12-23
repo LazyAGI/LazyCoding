@@ -1,8 +1,19 @@
 # LazyCoding
 
-A collection of Agent Skills to help you write better code with LLMs — covering professional code generation and strict AI-driven code review.
+Agent skills for planning work, writing technical designs, implementing changes, and reviewing code.
 
 ## Skills
+
+### [Plan and orchestrate](skills/plan-and-orchestrate/SKILL.md)
+
+Use `$plan-and-orchestrate` to turn a complex task into a phased plan with acceptance criteria.
+Request a plan only, resume an existing one, or coordinate implementation and handoffs between agents.
+
+### [Technical design writing](skills/technical-design-writing/SKILL.md)
+
+Use `$technical-design-writing` to draft or review a design doc, RFC, or architecture decision record.
+Full designs go through independent reviews of the architecture and then the implementation details.
+The skill includes templates for AI infrastructure and agent systems.
 
 ### Coding (`skills/coding/`)
 

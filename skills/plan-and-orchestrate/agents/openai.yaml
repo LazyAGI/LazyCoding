@@ -1,0 +1,4 @@
+interface:
+  display_name: "规划与双 Agent 协作"
+  short_description: "为复杂任务建立详细计划、授权边界和验收标准，由流程 Agent 驱动逐步交付"
+  default_prompt: "使用 $plan-and-orchestrate 规划这个复杂任务，明确阶段、验收与授权边界，并按我的执行范围推进。"
