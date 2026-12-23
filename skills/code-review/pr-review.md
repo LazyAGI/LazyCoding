@@ -19,8 +19,10 @@ gh pr diff "$pr" --repo "$repo" --color never
 ```
 
 Check that the revisions still match after collection. Compare the file list and patch with the expected
-count. For missing or truncated hunks, use the pinned commits in a verified local repository or an isolated
-checkout. When both commits are available, compare from their merge base to the PR head.
+count. Use the pinned commits in a verified local repository or an isolated checkout. If needed, fetch
+the base and PR head refs from the verified base repository and confirm both object IDs. For GitHub,
+run the [review pipeline](pipeline.md) with `prepare --pr "$repo#$pr"`. For other hosts use
+`prepare --base "$base_sha" --head "$head_sha"`. Compare from the merge base to the PR head.
 
 ```sh
 git diff --find-renames "$base_sha...$head_sha" --
@@ -54,29 +56,26 @@ When the request is to handle received feedback, use [review follow-up](fix_bug.
 2. Anchor additions on the right and deletions on the left using the host's diff and line numbering.
    Put unanchored issues and cross-file findings in the review body. Keep each inline comment independently
    actionable. Use the requested review action, defaulting to a comment when asked to post feedback.
-3. Submit one review when supported. On GitHub build a separate JSON payload from the verified findings
-   using a JSON serializer. Set `commit_id` to the reviewed head SHA. Include only valid inline positions.
+3. For a GitHub preview or submission, build the [structured report](local-review.md#structured-output)
+   and render drafts from the completed comparison. The helper verifies both revisions and the diff,
+   checks the selected lines against the unsplit hunks and moves invalid anchors to the review body.
+   It retains prose suggestions and adds a GitHub `suggestion` block only for a matching right-side
+   original and a concrete replacement. Inspect warnings, indentation and correctness before delivery.
 
-   ```json
-   {
-     "commit_id": "<reviewed head SHA>",
-     "event": "COMMENT",
-     "body": "The new importer drops the last row of a full batch.",
-     "comments": [
-       {
-         "path": "src/importer.py",
-         "line": 42,
-         "side": "RIGHT",
-         "body": "With 100 rows and a batch size of 100, the exclusive upper bound skips row 100. Include the full final batch and assert its row count."
-       }
-     ]
-   }
+   ```sh
+   python3 -B "$review" render "$run" "$report" > "$drafts"
    ```
+
+4. For an authorized submission, check the current head, conversations and host diff again before each
+   batch. Submit only the requested items. Each element of `payloads` is one GitHub review with up to
+   30 inline comments. The first carries the summary and general comments. Use a JSON serializer to write
+   one approved element to `$payload`. With only API access, construct the same fields directly from
+   the live diff. [GitHub review API](https://docs.github.com/en/rest/pulls/reviews)
 
    ```sh
    gh api --method POST "repos/$repo/pulls/$pr/reviews" --input "$payload"
    ```
 
-4. Record returned IDs and URLs. For a timeout, partial success or invalid position, re-read the server's
+5. Record returned IDs and URLs. For a timeout, partial success or invalid position, re-read the server's
    reviews and threads before retrying. Submit only missing items at valid positions. Report how many
    findings were published, already covered or left as drafts, with any failures.

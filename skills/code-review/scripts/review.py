@@ -1,0 +1,310 @@
+"""Prepare, resume and render reviews. Codex performs each reasoning pass."""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+from review_context import (
+    architecture,
+    cache_root,
+    digest,
+    gh,
+    git,
+    history,
+    load,
+    related_api,
+    save,
+)
+from review_diff import batches, parse_patch
+from review_output import render
+
+DIFF = [
+    "-c",
+    "core.quotePath=true",
+    "-c",
+    "diff.suppressBlankEmpty=false",
+    "diff",
+    "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+    "--submodule=short",
+    "--unified=3",
+]
+
+
+def revision(name):
+    return git("rev-parse", "--verify", "--end-of-options", name + "^{commit}").strip()
+
+
+def pr_info(target):
+    repo, number = target.split("#")
+    data = gh("api", f"repos/{repo}/pulls/{number}")
+    if data["base"]["repo"]["full_name"].lower() != repo.lower():
+        raise ValueError("PR base repository differs from the requested repository")
+    return data
+
+
+def untracked():
+    for path in git("ls-files", "--others", "--exclude-standard", "-z").split("\0"):
+        if not path:
+            continue
+        result = subprocess.run(
+            ["git", *DIFF, "--no-index", "--", os.devnull, path], check=False, stdout=subprocess.PIPE
+        )
+        if result.returncode not in (0, 1):
+            result.check_returncode()
+        yield result.stdout.decode("utf-8", "surrogateescape")
+
+
+def snapshot(args):
+    """Read exact commit objects or the requested index/worktree layers."""
+    patches = {}
+    if args.pr:
+        data = pr_info(args.pr)
+        base = revision(data["base"]["sha"])
+        head = revision(data["head"]["sha"])
+        scope = "pr"
+    elif args.commit:
+        head = revision(args.commit)
+        headers = git("cat-file", "commit", head).partition("\n\n")[0]
+        parent = re.search(r"(?m)^parent ([a-f0-9]+)$", headers)
+        base = revision(parent[1]) if parent else empty_tree()
+        scope = "commit"
+    elif args.base:
+        base = revision(args.base)
+        head = revision(args.head or "HEAD")
+        scope = "worktree" if args.worktree else "branch"
+    else:
+        ref = subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", "HEAD"],
+            check=False,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        if ref.returncode not in (0, 1):
+            ref.check_returncode()
+        head = ref.stdout.strip() or None
+        base = head or empty_tree()
+        scope = "staged" if args.staged else "uncommitted"
+
+    fork = git("merge-base", base, head).strip() if args.base or args.pr else base
+    if scope in ("staged", "uncommitted"):
+        patches["index"] = git(*DIFF, "--cached", base, "--")
+        if scope == "uncommitted":
+            patches["unstaged"] = git(*DIFF, "--")
+    elif scope == "worktree":
+        patches["worktree"] = git(*DIFF, fork, "--")
+    else:
+        patches[scope] = git(*DIFF, "--find-renames", fork, head, "--")
+    if scope in ("worktree", "uncommitted"):
+        patches["untracked"] = "".join(untracked())
+    return {
+        "scope": scope,
+        "pr": args.pr,
+        "base_sha": base,
+        "fork_sha": fork,
+        "head_sha": head,
+        "diffs": {k: digest(v) for k, v in patches.items()},
+    }, patches
+
+
+def empty_tree():
+    oid = subprocess.check_output(["git", "hash-object", "-t", "tree", "--stdin"], input=b"")
+    return oid.decode().strip()
+
+
+def prepare(args):
+    os.chdir(git("rev-parse", "--show-toplevel").rstrip("\n"))
+    snapshot_info, patches = snapshot(args)
+    units = []
+    metadata = []
+    for layer, patch in patches.items():
+        hunks, other = parse_patch(patch)
+        metadata.extend({"layer": layer, "change": item} for item in other)
+        units.extend({"layer": layer, **unit} for unit in batches(hunks, args.budget))
+    if args.read_only:
+        result = {**snapshot_info, "metadata": metadata, "unit_count": len(units)}
+        if args.unit is not None:
+            if not 1 <= args.unit <= len(units):
+                raise ValueError(f"Requested unit {args.unit} of {len(units)}")
+            return {**result, "unit": args.unit, **units[args.unit - 1]}
+        return {**result, "units": units}
+
+    repo_id = git("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+    if args.pr:
+        repo_id = "github.com/" + args.pr.split("#")[0].lower()
+    cache = cache_root() / "repos" / digest(repo_id)
+    index = architecture(cache, snapshot_info["fork_sha"])
+    sample = None
+    warning = None
+    if args.pr and args.history:
+        repo, number = args.pr.split("#")
+        try:
+            sample = history(cache_root(), repo, int(number), args.history)
+        except (subprocess.SubprocessError, OSError, ValueError) as error:
+            warning = f"History unavailable. Verify current rules from source. {error}"
+
+    manifest = {
+        **snapshot_info,
+        "budget": args.budget,
+        "metadata": metadata,
+        "index": str(index),
+        "history": str(sample) if sample else None,
+        "units": len(units),
+    }
+    run = cache / "runs" / digest(json.dumps(manifest, sort_keys=True))
+    if not (run / "manifest.json").exists():
+        for i, unit in enumerate(units, 1):
+            save(run / f"unit-{i}.json", unit)
+        save(run / "manifest.json", manifest)
+    result = status(run)
+    if warning:
+        result["warning"] = warning
+    return result
+
+
+def context_paths(manifest):
+    paths = {"arch": Path(manifest["index"]).with_name("architecture.json")}
+    if manifest["history"]:
+        paths["rules"] = Path(manifest["history"]).with_name("rules.json")
+    return paths
+
+
+def checkpoint_dir(run, manifest):
+    # Rewriting an architecture note or review rule invalidates dependent decisions.
+    notes = {k: load(p) for k, p in context_paths(manifest).items() if p.exists()}
+    return run / digest(json.dumps(notes, sort_keys=True))
+
+
+def note_path(run, manifest, name):
+    paths = context_paths(manifest)
+    if name in paths:
+        return paths[name]
+    if name.isdigit() and 1 <= int(name) <= manifest["units"]:
+        return checkpoint_dir(run, manifest) / f"review-{int(name)}.json"
+    raise ValueError(f"Unknown checkpoint {name}")
+
+
+def status(run):
+    manifest = load(run / "manifest.json")
+    folder = checkpoint_dir(run, manifest)
+    pending = [i for i in range(1, manifest["units"] + 1) if not (folder / f"review-{i}.json").exists()]
+    missing = [key for key, path in context_paths(manifest).items() if not path.exists()]
+    return {"run": str(run), **manifest, "pending": pending, "missing_context": missing}
+
+
+def record(run, name):
+    manifest = load(run / "manifest.json")
+    path = note_path(run, manifest, name)
+    note = sys.stdin.read().strip()
+    if not note:
+        raise ValueError("Provide review findings or context on stdin")
+    save(path, note)
+    return {"saved": str(path)}
+
+
+def show(run, name):
+    manifest = load(run / "manifest.json")
+    if name == "findings":
+        state = status(run)
+        folder = checkpoint_dir(run, manifest)
+        state["findings"] = {p.stem: load(p) for p in sorted(folder.glob("review-*.json"))}
+        return state
+    path = note_path(run, manifest, name)
+    if not name.isdigit():
+        if path.exists():
+            return load(path)
+        if name == "rules":
+            return load(Path(manifest["history"]))
+        index = load(Path(manifest["index"]))
+        index.pop("symbols")
+        return index
+
+    unit = load(run / f"unit-{int(name)}.json")
+    index = load(Path(manifest["index"]))
+    unit["baseline_api"] = related_api(index, unit["path"], unit["diff"])
+    for key, note in context_paths(manifest).items():
+        if note.exists():
+            unit[key] = load(note)
+    if path.exists():
+        unit["previous_findings"] = load(path)
+    return unit
+
+
+def draft(run, report_path):
+    state = status(run)
+    if state["scope"] not in ("pr", "branch", "commit"):
+        raise ValueError("GitHub drafts require a committed comparison")
+    if state["pending"]:
+        raise ValueError(f"Review outstanding units first: {state['pending']}")
+    report = load(report_path)
+    base, head = state["base_sha"], state["head_sha"]
+    info = report["pr_info"]
+    if info["head_sha"] != head or info["base_sha"] != base:
+        raise ValueError("Report revisions differ from the review snapshot")
+    if state["pr"]:
+        current = pr_info(state["pr"])
+        if current["head"]["sha"] != head or current["base"]["sha"] != base:
+            raise ValueError("PR moved. Prepare the new snapshot and recheck the findings.")
+    os.chdir(git("rev-parse", "--show-toplevel").rstrip("\n"))
+    patch = git(*DIFF, "--find-renames", state["fork_sha"], head, "--")
+    if digest(patch) != state["diffs"][state["scope"]]:
+        raise ValueError("Current comparison differs from the original patch")
+    hunks, _ = parse_patch(patch)
+    return render(hunks, report, head)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="action", required=True)
+    prep = commands.add_parser("prepare", help="Snapshot the requested Git changes")
+    target = prep.add_mutually_exclusive_group()
+    target.add_argument("--base", help="Target branch or SHA for a merge-base comparison")
+    target.add_argument("--pr", help="GitHub owner/repo#number, with both SHAs available locally")
+    target.add_argument("--commit")
+    target.add_argument("--staged", action="store_true")
+    target.add_argument("--uncommitted", action="store_true", help="Default, includes untracked files")
+    prep.add_argument("--head", help="Branch head for --base, default HEAD")
+    prep.add_argument("--worktree", action="store_true", help="Include local edits against --base")
+    prep.add_argument("--budget", type=int, default=60000, help="Diff characters per unit")
+    prep.add_argument("--history", type=int, default=5, help="Merged PRs to sample for --pr")
+    prep.add_argument("--read-only", action="store_true", help="Print numbered units without caching")
+    prep.add_argument("--unit", type=int, help="Print one unit in read-only mode, starting at 1")
+    for command in ("status", "show", "record", "render"):
+        sub = commands.add_parser(command)
+        sub.add_argument("run", type=Path)
+        if command in ("show", "record"):
+            sub.add_argument("name", help="Unit number, arch, rules, or findings (show only)")
+        if command == "render":
+            sub.add_argument("report", type=Path)
+    args = parser.parse_args()
+    if args.action == "prepare":
+        if args.unit is not None and not args.read_only:
+            prep.error("--unit requires --read-only")
+        if args.pr and not re.fullmatch(r"[\w.-]+/[\w.-]+#[1-9]\d*", args.pr):
+            prep.error("--pr requires owner/repo#number")
+        if ((args.head or args.worktree) and not args.base) or (args.head and args.worktree):
+            prep.error("Use --head or --worktree only with --base, one at a time")
+        if args.budget < 256 or args.history < 0:
+            prep.error("Budget must be >= 256 and history >= 0")
+        return prepare(args)
+    if args.action == "status":
+        return status(args.run)
+    if args.action == "record":
+        return record(args.run, args.name)
+    if args.action == "show":
+        return show(args.run, args.name)
+    return draft(args.run, args.report)
+
+
+if __name__ == "__main__":
+    try:
+        print(json.dumps(main(), ensure_ascii=False, indent=2))
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+        sys.exit(f"Review helper: {exc}")

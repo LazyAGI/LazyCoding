@@ -32,10 +32,11 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "file", "line", "side", "severity", "category", "problem", "evidence", "suggestion"],
+        "required": ["id", "file", "start_line", "line", "side", "severity", "category", "problem", "evidence", "suggestion", "replacement"],
         "properties": {
           "id": { "type": "integer", "minimum": 1 },
           "file": { "type": "string" },
+          "start_line": { "type": ["integer", "null"], "minimum": 1 },
           "line": { "type": ["integer", "null"], "minimum": 1 },
           "side": { "type": ["string", "null"], "enum": ["LEFT", "RIGHT", null] },
           "severity": { "type": "string", "enum": ["critical", "normal", "suggestion"] },
@@ -45,7 +46,16 @@
           },
           "problem": { "type": "string" },
           "evidence": { "type": "string" },
-          "suggestion": { "type": "string" }
+          "suggestion": { "type": "string" },
+          "replacement": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "required": ["original", "code"],
+            "properties": {
+              "original": { "type": "string" },
+              "code": { "type": "string" }
+            }
+          }
         }
       }
     },

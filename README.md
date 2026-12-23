@@ -35,6 +35,9 @@ End-to-end coding workflow: task kickoff → coding standards → pre-commit che
 Use `$code-review` in Codex to inspect changes, trace affected callers, check test coverage and
 verify findings against the base revision. Local reviews use Git. Remote reviews use a connected
 repository integration or an authenticated host CLI such as `gh`. Feedback stays local by default.
+The [review pipeline](skills/code-review/pipeline.md) caches architecture notes, public declarations
+and historical review rules. It groups small hunks, splits large ones and validates inline suggestions
+against the reviewed diff. DeepWiki lookups are optional for public repositories.
 
 | Workflow | Example Codex prompt |
 | --- | --- |

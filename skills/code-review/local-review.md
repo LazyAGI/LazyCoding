@@ -33,7 +33,8 @@ the index and working tree against an empty starting state. For committed snapsh
 `git show "$head:$path"` and `git grep` at that revision to avoid mixing in unrelated edits.
 Preserve the index and worktree. Check that selected contents still match before reporting.
 
-Run the [review passes](SKILL.md#review-passes) directly in the current Codex session. If the user supplies
+Prepare the selected comparison with the [review pipeline](pipeline.md) and run the
+[review passes](SKILL.md#review-passes) directly in the current Codex session. If the user supplies
 a standalone CLI review, verify its findings against the selected snapshot.
 
 ## Standalone CLI examples
@@ -55,10 +56,18 @@ For a requested `review.json`, use the [JSON schema](assets/review.schema.json).
 when the caller captures the final message, or write it to the requested path outside the diff being reviewed.
 A plain chat review can return findings directly.
 
-- Record the branch, comparison base, resolved head, scope and change summary in `pr_info`. Identify dirty
-  snapshots in the scope. Use `null` for unavailable revisions. Report checks and limitations even on a clean review.
-- Assign a unique integer `id` to each issue. Use a repository-relative `file`, one-based `line` and
-  `RIGHT` for additions or `LEFT` for deletions. Set both line and side to `null` for a general issue.
+- Copy `base_sha` and `head_sha` from preparation into `pr_info`. Record the branch, comparison base,
+  scope and change summary. Identify dirty snapshots in the scope. Use `null` for unavailable revisions.
+  Report checks and limitations even on a clean review.
+- Assign a unique integer `id` to each issue. Use the repository-relative `file` from the review unit.
+  Set `line` to the one-based final line, `side` to `RIGHT` for additions or `LEFT` for deletions.
+  For a range use the first line as `start_line`. Use `null` for a single line's `start_line` and for
+  all three position fields on a general issue.
+- Give a concrete, human-readable `suggestion` for every issue. For an exact, self-contained change on
+  the right, set `replacement` to an object with the selected lines in `original` and the full corrected
+  lines in `code`. Preserve indentation and internal newlines. Omit the final line terminator, diff
+  prefixes, line numbers and Markdown fences. Use `null` when verification requires a broader edit,
+  when the issue targets a deletion or when an exact replacement is uncertain.
 - Use the severity definitions in the skill. Derive `stats` from the final `issues` array.
   A clean review has an empty array and zero counts. A partial review identifies the missing evidence in
   `limitations`.
