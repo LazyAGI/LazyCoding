@@ -60,7 +60,8 @@ member. Keep repository-relative anchors and identify other affected members in 
 
 - Copy `base_sha` and `head_sha` from preparation into `pr_info`. Record the branch, comparison base,
   scope and change summary. Identify dirty snapshots in the scope. Use `null` for unavailable revisions.
-  Report checks and limitations even on a clean review.
+  Summarize verified paths and relevant architecture checks in `checks`, and missing evidence in
+  `limitations`, even on a clean review. Keep the internal six-dimension record in its checkpoint.
 - Assign a unique integer `id` to each issue. Use the repository-relative `file` from the review unit.
   Set `line` to the one-based final line, `side` to `RIGHT` for additions or `LEFT` for deletions.
   For a range use the first line as `start_line`. Use `null` for a single line's `start_line` and for
@@ -79,6 +80,9 @@ Choose a fresh report path. The CLI writes the final message on behalf of the re
 
 ```sh
 skill_dir="$HOME/.agents/skills/code-review"
+if [ ! -f "$skill_dir/assets/review.schema.json" ]; then
+    skill_dir="$HOME/.codex/skills/code-review"
+fi
 codex exec --sandbox read-only \
   --output-schema "$skill_dir/assets/review.schema.json" \
   --output-last-message ../review.json \

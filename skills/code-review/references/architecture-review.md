@@ -1,0 +1,50 @@
+# Review the design of a change
+
+Use the pinned comparison. Read the [exploration guide](architecture-exploration.md) for unfamiliar
+or cross-cutting flows. Keep the baseline in `arch` and the assessment of this change in `design`.
+
+1. State the contract before and after the patch. Identify the decision that changed, who owns it,
+   the callers that observe it, and a requirement or invariant that justifies it. Include unchanged
+   consumers. For a small edit this may take one sentence.
+2. Apply the [six dimensions](architecture-rubric.md) separately to the change as a whole. Go deeper
+   where a public interface, state owner, dependency, serialization format, default, migration,
+   concurrency rule or resource lifetime changes. For a local change briefly explain unaffected
+   dimensions. Use the current session. A SubAgent may help when necessary.
+3. Follow a realistic case and an exception through the affected boundaries. Challenge candidates
+   against the base, guards, tests, old data and the benefits of the chosen design. For a claimed
+   improvement, compare with the simplest alternative that satisfies the same constraints.
+4. Keep a finding only for a newly introduced, worsened or newly reachable issue. Identify the
+   changed decision, evidence on both sides of the boundary, concrete impact and smallest remedy.
+   For a worsened issue, describe the incremental cost. Report unrelated debt separately only on
+   request. Consolidate by root cause and use the existing severities and primary impact categories.
+
+For example, adding a model switch in three adapters warrants checking which module owns dispatch.
+If an existing registry handles all three and a supported entry point now skips registration,
+trace the failing input to the new branch. If each adapter handles a different wire format and the
+invariants still hold, describe the tradeoff in the assessment and close the candidate.
+
+## Record the result
+
+Once the unit evidence is current, record one JSON object for each repository with changes, including
+metadata-only changes. Use a brief, concrete statement for each dimension, with reasons for any
+unaffected areas. Record missing evidence and its effect in the relevant field and the report's
+`limitations`. The example illustrates the format. Replace all values with findings from this comparison.
+
+```sh
+python3 -B "$review" record "$run" design <<'JSON'
+{
+  "evidence": "src/items.py:42 list_items, api.py:18 fetch_page, tests/test_items.py:30",
+  "abstraction": "list_items still owns limit handling across both entry points.",
+  "data_model": "The contract distinguishes an explicit zero from an absent limit.",
+  "boundaries": "fetch_page forwards zero. list_items appends a row before checking the limit.",
+  "evolution": "Old clients omit the limit and still receive the configured default.",
+  "complexity": "A guard before the first append would handle zero with one check.",
+  "consistency": "The adjacent search endpoint already treats zero as an empty page."
+}
+JSON
+```
+
+For a read-only, pasted-patch or API-only review, keep equivalent evidence in memory. In the final
+review lead with verified findings, summarize relevant checks and gaps, and omit routine internal
+notes. When a diagram helps or the user requests one, follow the [image guidance](architecture-exploration.md#架构图)
+and keep the image outside the reviewed checkout and the JSON report.

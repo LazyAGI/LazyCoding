@@ -1,12 +1,36 @@
 # LazyCoding
 
-Agent skills for planning work, writing technical designs, implementing changes, and reviewing code.
+Agent skills for understanding code, designing and planning changes, implementing them and reviewing the result.
+
+Start with the task the user requested. Each skill is usable on its own.
+
+| Task | Skill | Evidence to carry forward |
+| --- | --- | --- |
+| Explain or critique a running system | [code-understanding](skills/code-understanding/SKILL.md) | Source version, entry points, data flow, contracts and gaps |
+| Decide how a proposed change should work | [technical-design-writing](skills/technical-design-writing/SKILL.md) | Chosen design, assumptions and acceptance criteria |
+| Plan delivery | [plan-and-orchestrate](skills/plan-and-orchestrate/SKILL.md) | Scoped steps, dependencies and verification |
+| Implement an agreed change | [coding](skills/coding/SKILL.md) | Actual diff, affected callers and check results |
+| Review the diff or PR | [code-review](skills/code-review/SKILL.md) | Verified findings and fixes to recheck |
+
+The three architecture workflows share [six review dimensions](skills/code-review/references/architecture-rubric.md).
+The existing system, a proposal and a patch each have their own evidence and scope.
 
 ## Skills
 
 To use a Codex skill, copy its complete directory into `.agents/skills/` in your project or
-`~/.agents/skills/` for your account. Include the templates, references and interface metadata.
+`~/.agents/skills/` for your account. Include its references, templates and interface metadata.
 [Codex skill discovery](https://developers.openai.com/codex/skills/)
+
+Each skill bundles the guides it needs for standalone installation. When editing the shared guides
+in `skills/code-review/references/`, copy the updated files to the matching paths in the other skills.
+Run `python3 -B -m unittest discover -s tests` to check the packaged copies and review helper.
+
+### [Code understanding](skills/code-understanding/SKILL.md)
+
+Use `$code-understanding` to trace an existing subsystem from its entry point through callers,
+state transitions and failure paths. Ask for a critique to include design tradeoffs and existing
+debt. For architecture diagrams, generate an image from verified relationships and check the
+labels and arrows against the evidence.
 
 ### [Plan and orchestrate](skills/plan-and-orchestrate/SKILL.md)
 
@@ -35,9 +59,11 @@ End-to-end coding workflow: task kickoff → coding standards → pre-commit che
 Use `$code-review` in Codex to inspect changes, trace affected callers, check test coverage and
 verify findings against the base revision. Local reviews use Git. Remote reviews use a connected
 repository integration or an authenticated host CLI such as `gh`. Feedback stays local by default.
-The [review pipeline](skills/code-review/pipeline.md) caches architecture notes, public declarations
-and historical review rules. It groups small hunks, splits large ones and validates inline suggestions
-against the reviewed diff. DeepWiki lookups are optional for public repositories.
+The [review pipeline](skills/code-review/pipeline.md) caches baseline architecture notes, public
+declarations and historical review rules. It records a separate [design assessment](skills/code-review/references/architecture-review.md)
+for each changed repository. Check `complete` for all applicable review steps. Replacing unit evidence
+reopens the assessment, and project drafts require the completed joint review. DeepWiki lookups are
+optional for public repositories.
 Add [`.lazycoding/project.json`](skills/code-review/pipeline.md#select-the-cache) to a workspace for
 joint reviews across repositories. Standalone reviews use repository scope. Forks share upstream
 knowledge while each PR keeps its own target, revisions and draft comments.

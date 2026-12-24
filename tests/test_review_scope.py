@@ -19,6 +19,17 @@ from review_identity import host_root, remote_id
 from review_project import checkout
 
 
+DESIGN = {
+    "evidence": "jobs.py:1 jobs() returns a new integer constant.",
+    "abstraction": "The producer still owns the default.",
+    "data_model": "Inputs and result type are stable.",
+    "boundaries": "Callers can observe a different value.",
+    "evolution": "Existing callers need no signature migration.",
+    "complexity": "The implementation remains a constant expression.",
+    "consistency": "The sibling providers expose the same integer API.",
+}
+
+
 def git(path, *args):
     return subprocess.check_output(["git", "-C", path, *args], text=True).strip()
 
@@ -69,6 +80,82 @@ class ScopeTests(unittest.TestCase):
             (self.root / name / "jobs.py").write_text("def jobs(): return 2\n")
         return manifest
 
+    def finish_member(self, member):
+        run = member["run"]
+        self.helper(self.root, "record", run, "arch", note="jobs.py exports jobs()")
+        for number in member["pending"]:
+            self.helper(self.root, "record", run, str(number), note="Checked jobs() consumers")
+        if member["design_pending"]:
+            self.helper(self.root, "record", run, "design", note=json.dumps(DESIGN))
+
+    def test_design_requires_context_and_current_unit_evidence(self):
+        repo = self.repo("jobs")
+        (repo / "jobs.py").write_text("def jobs(): return 2\n")
+        run = self.helper(repo, "prepare")["run"]
+        with self.assertRaisesRegex(ValueError, "arch"):
+            self.helper(repo, "record", run, "1", note="Checked")
+        self.helper(repo, "record", run, "arch", note="jobs.py exports jobs()")
+        with self.assertRaisesRegex(ValueError, "outstanding"):
+            self.helper(repo, "record", run, "design", note=json.dumps(DESIGN))
+        self.helper(repo, "record", run, "1", note="Changed default")
+        incomplete = self.helper(repo, "status", run)
+        self.assertEqual(incomplete["pending"], [])
+        self.assertTrue(incomplete["design_pending"])
+        self.assertFalse(incomplete["complete"])
+        for bad in ({}, dict(DESIGN, evidence=" "), dict(DESIGN, data_model=False)):
+            with self.assertRaises(ValueError):
+                self.helper(repo, "record", run, "design", note=json.dumps(bad))
+        self.helper(repo, "record", run, "design", note=json.dumps(DESIGN))
+        self.assertTrue(self.helper(repo, "prepare")["complete"])
+        saved = self.helper(repo, "show", run, "findings")
+        self.assertEqual(saved["design"], DESIGN)
+        Path(saved["design_checkpoint"]).write_text('{"evidence": "partial"}')
+        self.assertFalse(self.helper(repo, "status", run)["complete"])
+        self.helper(repo, "record", run, "design", note=json.dumps(DESIGN))
+        self.helper(repo, "record", run, "1", note="Found another caller")
+        revised = self.helper(repo, "show", run, "findings")
+        self.assertFalse(revised["complete"])
+        self.assertTrue(revised["design_pending"])
+        self.assertIsNone(revised["design"])
+
+    def test_render_checks_context_even_without_hunks(self):
+        repo = self.repo("jobs")
+        git(repo, "mv", "jobs.py", "tasks.py")
+        git(repo, "commit", "-qm", "rename")
+        state = self.helper(repo, "prepare", "--commit", "HEAD")
+        self.assertEqual(state["pending"], [])
+        self.assertTrue(state["metadata"])
+        run = state["run"]
+        report = self.root / "report.json"
+        with self.assertRaisesRegex(ValueError, "arch"):
+            self.helper(repo, "render", run, str(report))
+        self.helper(repo, "record", run, "arch", note="jobs.py exports jobs()")
+        with self.assertRaisesRegex(ValueError, "design"):
+            self.helper(repo, "render", run, str(report))
+
+    def test_incomplete_cached_notes_can_be_reviewed_again(self):
+        repo = self.repo("jobs")
+        (repo / "jobs.py").write_text("def jobs(): return 2\n")
+        state = self.helper(repo, "prepare")
+        run = state["run"]
+        self.finish_member(state)
+        reviewed = self.helper(repo, "show", run, "findings")
+        unit = Path(run) / reviewed["checkpoint"] / "review-1.json"
+        for contents in ('""', 'null', '{'):
+            with self.subTest(contents=contents):
+                unit.write_text(contents)
+                self.assertEqual(self.helper(repo, "prepare")["pending"], [1])
+                self.assertNotIn("previous_findings", self.helper(repo, "show", run, "1"))
+                with self.assertRaisesRegex(ValueError, "outstanding"):
+                    self.helper(repo, "record", run, "design", note=json.dumps(DESIGN))
+        self.helper(repo, "record", run, "1", note="Rechecked callers")
+        self.assertTrue(self.helper(repo, "status", run)["design_pending"])
+        Path(state["index"]).with_name("architecture.json").write_text("{")
+        self.assertEqual(self.helper(repo, "prepare")["missing_context"], ["arch"])
+        self.assertIn("references", self.helper(repo, "show", run, "arch"))
+        self.finish_member(self.helper(repo, "prepare"))
+        self.assertTrue(self.helper(repo, "status", run)["complete"])
+
     def test_joint_checkpoints_follow_transitive_changes_and_notes(self):
         self.project()
         state = self.helper(self.root / "core", "prepare")
@@ -80,20 +167,21 @@ class ScopeTests(unittest.TestCase):
             self.helper(self.root, "record", joint, "cross", note="premature")
         for key in ("arch", "contracts", "rules"):
             self.helper(self.root, "record", joint, key, note=key)
-        for name, member in state["repos"].items():
-            self.helper(self.root, "record", member["run"], "arch", note=name)
-            for number in member["pending"]:
-                self.helper(self.root, "record", member["run"], str(number), note=name)
+        for member in state["repos"].values():
+            self.finish_member(member)
         self.helper(self.root, "record", joint, "cross", note="Checked consumers")
         resumed = self.helper(self.root, "prepare")
         self.assertEqual(resumed["run"], joint)
         self.assertFalse(resumed["cross_pending"])
         findings = self.helper(self.root, "show", joint, "findings")["findings"]
         self.assertEqual(findings["cross"], "Checked consumers")
-        self.assertEqual(findings["repos"]["app"]["review-1"], "app")
+        self.assertEqual(findings["repos"]["app"]["review-1"], "Checked jobs() consumers")
 
         self.helper(self.root, "record", state["repos"]["app"]["run"], "1", note="Updated evidence")
         self.assertTrue(self.helper(self.root, "status", joint)["cross_pending"])
+        with self.assertRaisesRegex(ValueError, "app"):
+            self.helper(self.root, "record", joint, "cross", note="premature")
+        self.helper(self.root, "record", state["repos"]["app"]["run"], "design", note=json.dumps(DESIGN))
         self.helper(self.root, "record", joint, "cross", note="Rechecked")
         self.helper(self.root, "record", joint, "contracts", note="Revised contract")
         self.assertTrue(self.helper(self.root, "status", joint)["cross_pending"])
@@ -107,6 +195,53 @@ class ScopeTests(unittest.TestCase):
         self.assertNotEqual(changed["run"], joint)
         self.assertTrue(changed["cross_pending"])
         self.assertEqual(changed["pending"], {"core": [1], "app": [1]})
+
+    def test_joint_review_guards_context_members_and_rendering(self):
+        self.project()
+        repo = self.root / "core"
+        git(repo, "commit", "-qam", "change")
+        state = self.helper(repo, "prepare", "--commit", "HEAD")
+        joint = state["run"]
+        core = state["repos"]["core"]
+        self.finish_member(core)
+        self.finish_member(state["repos"]["app"])
+        for key in ("arch", "contracts", "rules"):
+            with self.assertRaisesRegex(ValueError, key):
+                self.helper(self.root, "record", joint, "cross", note="premature")
+            self.helper(self.root, "record", joint, key, note=key)
+        with self.assertRaisesRegex(ValueError, "bridge"):
+            self.helper(self.root, "record", joint, "cross", note="premature")
+        self.assertFalse(state["repos"]["bridge"]["design_pending"])
+        self.finish_member(state["repos"]["bridge"])
+        report = self.root / "report.json"
+        info = {"base_sha": core["base_sha"], "head_sha": core["head_sha"], "summary": "Reviewed"}
+        report.write_text(json.dumps({"pr_info": info, "issues": [], "limitations": ["Static only"]}))
+        render = ("render", core["run"], str(report))
+        with self.assertRaisesRegex(ValueError, "--joint"):
+            self.helper(repo, *render)
+        with self.assertRaisesRegex(ValueError, "does not include"):
+            self.helper(repo, *render, "--joint", self.helper(repo, "prepare")["run"])
+        with self.assertRaisesRegex(ValueError, "cross-repository"):
+            self.helper(repo, *render, "--joint", joint)
+        self.helper(self.root, "record", joint, "cross", note="Checked bridge and app")
+        self.assertTrue(self.helper(self.root, "status", joint)["complete"])
+        draft = self.helper(repo, *render, "--joint", joint)
+        self.assertIn("Static only", draft["payloads"][0]["body"])
+        checkpoint = Path(self.helper(repo, "status", joint)["checkpoint"])
+        for contents in ('{"cross": " "}', '{}', '{'):
+            with self.subTest(contents=contents):
+                checkpoint.write_text(contents)
+                broken = self.helper(repo, "show", joint, "findings")
+                self.assertFalse(broken["complete"])
+                self.assertIsNone(broken["findings"]["cross"])
+                with self.assertRaisesRegex(ValueError, "cross-repository"):
+                    self.helper(repo, *render, "--joint", joint)
+                self.helper(repo, "record", joint, "cross", note="Rechecked consumers")
+                self.assertTrue(self.helper(repo, "status", joint)["complete"])
+        revised = dict(DESIGN, boundaries="Bridge rejects the new default.")
+        self.helper(repo, "record", core["run"], "design", note=json.dumps(revised))
+        with self.assertRaisesRegex(ValueError, "cross-repository"):
+            self.helper(repo, *render, "--joint", joint)
 
     def test_read_only_unit_and_member_specific_comparisons(self):
         manifest = self.project()
@@ -188,7 +323,7 @@ class ScopeTests(unittest.TestCase):
             history.assert_called_with(review.cache_root(), "team/lib", 7, 5)
             self.assertEqual(fork["index"], upstream["index"])
             self.assertNotEqual(fork["run"], upstream["run"])
-            self.helper(path, "record", fork["run"], "1", note="Checked")
+            self.finish_member(fork)
             draft = self.helper(path, "render", fork["run"], str(report))
             self.assertEqual(draft["pr"], "dev/lib#7")
             self.assertEqual(self.helper(path, "status", upstream["run"])["pending"], [1])
@@ -204,6 +339,12 @@ class ScopeTests(unittest.TestCase):
             self.assertEqual(local["repo_id"], "github.com/team/lib")
             self.assertEqual(self.helper(path, "show", local["run"], "rules"), "Test retries")
             self.assertIsNone(self.helper(path, "prepare", "--history", "0")["history"])
+            self.helper(path, "record", local["run"], "arch", note="jobs.py exports jobs()")
+            self.assertTrue(self.helper(path, "status", local["run"])["complete"])
+            sample.with_name("rules.json").unlink()
+            incomplete = self.helper(path, "status", local["run"])
+            self.assertEqual(incomplete["missing_context"], ["rules"])
+            self.assertFalse(incomplete["complete"])
 
     def test_fork_metadata_and_remote_normalization(self):
         self.assertEqual(remote_id("https://user:secret@GitHub.com/A/B.git?token=ignored"), "github.com/a/b")

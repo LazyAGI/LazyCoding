@@ -22,7 +22,8 @@ Before writing any code, identify the task type:
 
 ## A.2 Requirement Confirmation (mandatory — do not skip)
 
-**Before writing any code**, confirm the following with the user and output in this format:
+Reuse an agreed design or task handoff as confirmation of the points it covers. When confirmation
+is still needed, summarize the unresolved scope or decision using the relevant fields below.
 
 ```
 ## Task Confirmation
@@ -35,14 +36,15 @@ Before writing any code, identify the task type:
 - Prerequisites:    [Dependencies on other PRs / branches / external services]
 ```
 
-> **If the user has not provided enough information, ask first — do not assume.**
-> Especially "Scope" and "Acceptance criteria" — do not start coding until these are clear.
+> Resolve missing details from the repository and existing requirements. Ask the user when a
+> material scope or acceptance decision remains open.
 
 ---
 
 ## A.3 Technical Design (for non-trivial tasks)
 
-For tasks that touch more than 2 files or involve interface changes, output a design summary before coding:
+For tasks that touch more than 2 files or involve interface changes, reuse the applicable design
+or summarize the decisions needed before coding.
 
 ```
 ## Design Summary
@@ -54,7 +56,7 @@ For tasks that touch more than 2 files or involve interface changes, output a de
 - Alternatives:     [Approaches considered but rejected, and why]
 ```
 
-> Confirm the design before coding. If the user disagrees with the approach, align first.
+> Resolve changes to agreed requirements or design constraints before implementing them.
 
 ---
 

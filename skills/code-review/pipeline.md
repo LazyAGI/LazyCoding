@@ -7,6 +7,9 @@ Resolve `skill` to the directory containing this skill's `SKILL.md`. For a user 
 
 ```sh
 skill="$HOME/.agents/skills/code-review"
+if [ ! -f "$skill/scripts/review.py" ]; then
+    skill="$HOME/.codex/skills/code-review"
+fi
 review="$skill/scripts/review.py"
 python3 -B "$review" prepare --uncommitted
 ```
@@ -102,16 +105,19 @@ python3 -B "$review" prepare --compare catalog main HEAD --compare client origin
    Cite concrete providers, consumers, types, defaults and evidence paths. Keep baseline knowledge
    separate from proposed edits. Architecture and contracts follow the baseline revisions. Shared
    rules follow the membership and dependency graph.
-3. After completing member units, read `show "$joint" findings`. Trace each changed contract through
-   direct and transitive consumers, including unchanged callers, serialization and version skew.
-   Record cross-repository findings or the checks that cleared them with `record "$joint" cross`.
-   Check `status "$joint"` for an empty `pending` map and `cross_pending: false`. Use the final
-   `checkpoint` path for handoff, since it changes as evidence accumulates. In read-only mode
-   perform these checks in memory. `--unit N` numbers units across members in manifest order.
+3. Finish each [member review](#finish-the-review), including baseline context for unchanged members.
+   Read `show "$joint" findings` for the notes, member evidence and design assessments. Trace each
+   changed contract through direct and transitive consumers, including unchanged callers, serialization
+   and version skew. Apply the same six dimensions at the affected boundaries. Record the cross-repository
+   findings or the checks that cleared them with `record "$joint" cross`. This requires all three
+   project notes and every member's review. Check `status "$joint"` for `complete: true`. Resolve
+   `missing_context`, `incomplete_members` and `cross_pending` as indicated. Use the final `checkpoint`
+   path for handoff. In read-only mode perform these checks in memory. `--unit N` numbers units
+   across members in manifest order.
 4. Repeat the same preparation before delivery. A changed provider snapshot reopens units in its
    declared consumers. Any changed member snapshot, evidence or context reopens the joint pass.
    Name the member and relative path for every finding. Render each requested PR from its member
-   checkout and run, using its own report and actual target.
+   checkout and run, using its own report, actual target and the matching `--joint "$joint"`.
 
 ## Establish reusable context
 
@@ -153,8 +159,11 @@ local code and mention any remaining uncertainty. [DeepWiki MCP](https://docs.de
 
 ## Inspect, checkpoint and consolidate
 
-For each pending number, read the unit, relevant baseline signatures and saved context. Trace the
-actual source and callers. Record the verified candidates or a brief account of the checks that
+Resolve `missing_context` before recording unit evidence. The helper requires `arch` for each
+repository and `rules` when a history sample exists. For an empty baseline, document the absence
+of prior code and the scope inspected. For each pending number, read the unit, relevant baseline
+signatures and saved context. Trace the actual source and callers. Record the verified candidates or
+a brief account of the checks that
 found none. Use a quoted heredoc for literal notes. For example, for a hypothetical first unit,
 
 ```sh
@@ -167,9 +176,20 @@ python3 -B "$review" status "$run"
 python3 -B "$review" show "$run" findings
 ```
 
-Repeat preparation after interruption or before delivery. Changed revisions, diff contents, review
-budget or history sample select a new run. Updating architecture or rule notes resets the affected
-checkpoints. Reassess any findings affected by refreshed inputs.
-Use the [review passes](SKILL.md#review-passes) across files, reconcile overlapping candidates, and
-check coverage and current threads before writing the final report. Report any pending units.
+## Finish the review
+
+1. When `pending` is empty, check `design_pending`. If true, apply the
+   [architecture review](references/architecture-review.md) across the entire change and record
+   `design` using its JSON example. Include metadata-only changes such as a rename. An unchanged
+   checkout supplies context only. Use `show "$run" findings` to read back the evidence and assessment.
+2. Reconcile candidates across the [review passes](SKILL.md#review-passes), check coverage and
+   current threads, then run `status "$run"`. A repository is complete when the required notes,
+   units and applicable design assessment are present. Projects additionally require the
+   [joint review](#joint-review). A completed record can still contain findings and limitations.
+3. Repeat preparation after interruption or before delivery. Revisions, diff contents, review budget
+   and history sample select the run. Changed baseline notes reopen affected units. Editing unit
+   evidence reopens the design assessment. Changed member evidence or assessments reopen the joint
+   pass. Resume the returned run, including older reviews that still need `design`. Report any
+   outstanding checks and the limits they impose. For in-memory reviews apply the same criteria.
+
 For GitHub use [the draft renderer](pr-review.md#publish-requested-feedback).

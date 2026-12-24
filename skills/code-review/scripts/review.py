@@ -46,6 +46,10 @@ DIFF = [
     "--unified=3",
 ]
 
+DESIGN_FIELDS = {
+    "evidence", "abstraction", "data_model", "boundaries", "evolution", "complexity", "consistency",
+}
+
 
 def revision(name):
     return git("rev-parse", "--verify", "--end-of-options", name + "^{commit}").strip()
@@ -253,45 +257,72 @@ def context_paths(manifest):
     return paths
 
 
-def checkpoint_dir(run, manifest):
-    # Rewriting an architecture note or review rule invalidates dependent decisions.
-    notes = {k: load(p) for k, p in context_paths(manifest).items() if p.exists()}
-    return run / fingerprint(notes)
+def read_note(path, field=None):
+    """Missing or damaged evidence should reopen the review and allow a replacement."""
+    try:
+        note = load(path)
+    except (FileNotFoundError, ValueError):
+        return None
+    if field is not None:
+        note = note.get(field) if isinstance(note, dict) else None
+    return note if isinstance(note, str) and note.strip() else None
 
 
-def note_path(run, manifest, name):
+def read_context(paths):
+    notes = {}
+    for key, path in paths.items():
+        note = read_note(path)
+        if note is not None:
+            notes[key] = note
+    return notes, sorted(paths.keys() - notes.keys())
+
+
+def require_context(missing):
+    if missing:
+        raise ValueError(f"Record missing context first: {', '.join(missing)}")
+
+
+def note_path(run, manifest, name, *, recording=False):
     paths = context_paths(manifest)
     if name in paths:
         return paths[name]
     if name.isdigit() and 1 <= int(name) <= manifest.get("units", 0):
-        return checkpoint_dir(run, manifest) / f"review-{int(name)}.json"
+        notes, missing = read_context(paths)
+        if recording:
+            require_context(missing)
+        return run / fingerprint(notes) / f"review-{int(name)}.json"
     raise ValueError(f"Unknown checkpoint {name}")
 
 
 def project_status(run, manifest, include_findings):
-    paths = context_paths(manifest)
-    notes = {key: load(path) for key, path in paths.items() if path.exists()}
-    members, findings, checkpoints = {}, {}, {}
+    notes, missing = read_context(context_paths(manifest))
+    members, findings, checkpoints, designs = {}, {}, {}, {}
     for name, member in manifest["repos"].items():
         state = status(Path(member["run"]), include_findings=True)
         findings[name] = state.pop("findings")
+        designs[name] = state.pop("design")
         checkpoints[name] = state["checkpoint"]
         members[name] = {**member, **state}
-    # An amended unit or context note also requires a new cross-repository pass.
-    version = fingerprint([notes, checkpoints, findings])
+    # A revised contract, unit or design assessment reopens the joint pass.
+    version = fingerprint([notes, checkpoints, findings, designs])
     path = run / "checkpoints" / version / "findings.json"
+    incomplete = [name for name, member in members.items() if not member["complete"]]
+    cross = read_note(path, "cross") if not missing and not incomplete else None
     result = {
         "run": str(run),
         **manifest,
         "repos": members,
         "pending": {name: state["pending"] for name, state in members.items() if state["pending"]},
-        "missing_context": sorted(paths.keys() - notes.keys()),
+        "missing_context": missing,
+        "incomplete_members": incomplete,
         "checkpoint": str(path),
-        "cross_pending": not path.exists(),
+        "cross_pending": cross is None,
+        "complete": cross is not None,
     }
     if include_findings:
         result["notes"] = notes
-        result["findings"] = {"repos": findings, "cross": load(path)["cross"] if path.exists() else None}
+        result["designs"] = designs
+        result["findings"] = {"repos": findings, "cross": cross}
     return result
 
 
@@ -299,14 +330,59 @@ def status(run, include_findings=False):
     manifest = load(run / "manifest.json")
     if manifest["scope"] == "project":
         return project_status(run, manifest, include_findings)
-    folder = checkpoint_dir(run, manifest)
-    pending = [i for i in range(1, manifest["units"] + 1) if not (folder / f"review-{i}.json").exists()]
-    missing = [key for key, path in context_paths(manifest).items() if not path.exists()]
-    result = {"run": str(run), **manifest, "pending": pending, "missing_context": missing}
+    notes, missing = read_context(context_paths(manifest))
+    folder = run / fingerprint(notes)
+    pending = []
+    findings = {}
+    for number in range(1, manifest["units"] + 1):
+        key = f"review-{number}"
+        note = read_note(folder / f"{key}.json")
+        if note is None:
+            pending.append(number)
+        else:
+            findings[key] = note
+    needs_design = bool(manifest["units"] or manifest["metadata"])
+    # A baseline can span many changes. Bind the assessment to this run and its exact unit evidence.
+    design_path = folder / "design" / f"{fingerprint(findings)}.json"
+    design = None
+    if needs_design and not pending and design_path.is_file():
+        try:
+            design = validate_design(load(design_path))
+        except ValueError:
+            # An incomplete cached assessment must remain replaceable with "record design".
+            pass
+    design_pending = needs_design and design is None
+    result = {
+        "run": str(run),
+        **manifest,
+        "pending": pending,
+        "missing_context": missing,
+        "design_pending": design_pending,
+        "complete": not pending and not missing and not design_pending,
+    }
     if include_findings:
         result["checkpoint"] = folder.name
-        result["findings"] = {p.stem: load(p) for p in sorted(folder.glob("review-*.json"))}
+        result["findings"] = findings
+        result["design_checkpoint"] = str(design_path)
+        result["design"] = design
     return result
+
+
+def require_inputs(state):
+    if state["pending"]:
+        raise ValueError(f"Review outstanding units first: {state['pending']}")
+    require_context(state["missing_context"])
+    if state.get("incomplete_members"):
+        raise ValueError(f"Finish member reviews first: {state['incomplete_members']}")
+
+
+def validate_design(review):
+    if not isinstance(review, dict) or review.keys() != DESIGN_FIELDS:
+        raise ValueError(f"Expected design JSON with fields: {', '.join(sorted(DESIGN_FIELDS))}")
+    for key, value in review.items():
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"Provide a conclusion or an applicability reason for {key}")
+    return review
 
 
 def record(run, name):
@@ -314,14 +390,20 @@ def record(run, name):
     note = sys.stdin.read().strip()
     if not note:
         raise ValueError("Provide review findings or context on stdin")
-    if manifest["scope"] == "project" and name == "cross":
+    if name == "design" and manifest["scope"] != "project":
+        state = status(run, include_findings=True)
+        require_inputs(state)
+        if not (state["units"] or state["metadata"]):
+            raise ValueError("No changes to assess. Record the baseline with arch.")
+        path = Path(state["design_checkpoint"])
+        note = validate_design(json.loads(note))
+    elif manifest["scope"] == "project" and name == "cross":
         state = project_status(run, manifest, include_findings=True)
-        if state["pending"]:
-            raise ValueError(f"Review outstanding units first: {state['pending']}")
+        require_inputs(state)
         path = Path(state["checkpoint"])
         note = {**state["findings"], "cross": note}
     else:
-        path = note_path(run, manifest, name)
+        path = note_path(run, manifest, name, recording=True)
     save(path, note)
     return {"saved": str(path)}
 
@@ -331,9 +413,10 @@ def show(run, name):
         return status(run, include_findings=True)
     manifest = load(run / "manifest.json")
     path = note_path(run, manifest, name)
+    previous = read_note(path)
     if not name.isdigit():
-        if path.exists():
-            return load(path)
+        if previous is not None:
+            return previous
         if manifest["scope"] == "project":
             return manifest["repos"]
         if name == "rules":
@@ -345,22 +428,34 @@ def show(run, name):
     unit = load(run / f"unit-{int(name)}.json")
     index = load(Path(manifest["index"]))
     unit["baseline_api"] = related_api(index, unit["path"], unit["diff"])
-    for key, note in context_paths(manifest).items():
-        if note.exists():
-            unit[key] = load(note)
-    if path.exists():
-        unit["previous_findings"] = load(path)
+    notes, _ = read_context(context_paths(manifest))
+    unit.update(notes)
+    if previous is not None:
+        unit["previous_findings"] = previous
     return unit
 
 
-def draft(run, report_path):
+def draft(run, report_path, joint=None):
     state = status(run)
     if state["scope"] == "project":
         raise ValueError("Render each member report from its own checkout and run")
     if state["scope"] not in ("pr", "branch", "commit"):
         raise ValueError("GitHub drafts require a committed comparison")
-    if state["pending"]:
-        raise ValueError(f"Review outstanding units first: {state['pending']}")
+    require_inputs(state)
+    if state["design_pending"]:
+        raise ValueError("Record the design assessment before rendering")
+    # Project and standalone reviews share the v1 manifest format and use separate cache roots.
+    if run.resolve().match("projects/*/repos/*/runs/*") and not joint:
+        raise ValueError("Supply the project's completed review with --joint")
+    if joint:
+        project = status(joint)
+        if project["scope"] != "project" or not any(
+            Path(member["run"]).resolve() == run.resolve() for member in project["repos"].values()
+        ):
+            raise ValueError("The joint review does not include this member run")
+        require_inputs(project)
+        if project["cross_pending"]:
+            raise ValueError("Record the cross-repository review before rendering")
     report = load(report_path)
     base, head = state["base_sha"], state["head_sha"]
     info = report["pr_info"]
@@ -415,10 +510,11 @@ def main():
         sub.add_argument("run", type=Path)
         if command in ("show", "record"):
             sub.add_argument(
-                "name", help="Unit number, arch, rules, contracts, cross (record), findings (show)"
+                "name", help="Unit number, arch, rules, contracts, design/cross (record), findings (show)"
             )
         if command == "render":
             sub.add_argument("report", type=Path)
+            sub.add_argument("--joint", type=Path, help="Completed project run for a member review")
     args = parser.parse_args()
     if args.action == "prepare":
         if args.unit is not None and not args.read_only:
@@ -436,7 +532,7 @@ def main():
         return record(args.run, args.name)
     if args.action == "show":
         return show(args.run, args.name)
-    return draft(args.run, args.report)
+    return draft(args.run, args.report, args.joint)
 
 
 if __name__ == "__main__":

@@ -319,9 +319,9 @@ x = x + 1  # offset for 1-based line numbers in GitHub API
 
 ## B.7 Architecture and Design
 
-- **Single abstraction principle**: if the system already has one implementation of a concept,
-  adding a second requires introducing a shared base class / Protocol / ABC that both
-  implementations conform to.
+- **Shared contracts**: when callers need interchangeable implementations, identify the common
+  behavior and reuse an existing interface or define a minimal Protocol, ABC or base class.
+  Check the benefits for real callers before introducing another abstraction.
 - **Justify every change**: every modification must be able to answer "why does this need to
   change here?" Avoid unnecessary refactoring, over-engineering, or changes that violate
   framework conventions.
@@ -336,7 +336,7 @@ x = x + 1  # offset for 1-based line numbers in GitHub API
 **Examples:**
 
 ```python
-# Bad — second implementation without shared abstraction
+# Bad — a caller that selects an exporter must know its implementation-specific method
 class FileExporter:
     def export(self, data): ...
 

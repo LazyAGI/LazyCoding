@@ -1,7 +1,18 @@
+---
+name: coding
+description: >-
+  Implement an agreed technical design or plan, apply LazyCoding coding standards and check the
+  implementation before handoff. 适用于按已确定的方案或任务书实现功能、修复或重构，以及按编码规范做提交前自查。
+---
+
 # High-Quality Code Development Skill
 
+Reuse the requirements, contracts and acceptance checks already agreed in the design or plan.
+When the user requests a review of the result, give `$code-review` the actual comparison, affected
+callers and verification results. Return confirmed issues to the relevant implementation step.
+
 > This skill applies to all coding tasks: new features, bug fixes, refactoring, performance
-> optimization, and technical debt. It is organized into three modules, each in a separate file.
+> optimization, and technical debt. It is organized into four modules, each in a separate file.
 > Modules A and C are phase-specific (read when entering that phase).
 > **Module B should be loaded in full** at the start of coding — it contains all quality rules
 > that apply continuously.

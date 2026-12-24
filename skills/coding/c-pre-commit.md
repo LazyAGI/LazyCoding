@@ -30,7 +30,7 @@ Concurrency safety:
 
 Interface and architecture:
 [ ] All call sites updated when a public interface changes
-[ ] A shared base class introduced when adding a second implementation
+[ ] Interchangeable implementations honor the same caller-visible contract
 [ ] Every change can answer "why does this need to change here?"
 
 Testing:

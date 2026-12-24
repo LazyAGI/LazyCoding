@@ -3,7 +3,7 @@ name: code-review
 description: >-
   Use Codex for local Git, commit, branch and PR/MR code review, multi-repository projects, fork-aware caching,
   review.json export, inline suggestions and triaging, fixing or replying to review comments.
-  适用于代码审查、多仓联合审查、提交前自查、审查 PR、处理或回复评审意见、修复 review 问题。
+  适用于代码变更及其架构合理性评审、多仓联合审查、提交前自查、审查 PR、处理或回复评审意见、修复 review 问题。
 ---
 
 # Code review with Codex
@@ -11,6 +11,8 @@ description: >-
 Use the current Codex session for analysis, verification and fixes. Git supplies the source snapshots.
 For a remote review, use the connected host integration or its authenticated CLI to read or publish feedback.
 Match the user's language, defaulting to Chinese when unspecified.
+Use `$code-understanding` for a walkthrough or critique of an existing system without a change to
+review. Use `$technical-design-writing` for a proposed design or RFC.
 
 ## Choose the task
 
@@ -31,8 +33,8 @@ For local Git and checked-out PR reviews, follow the [review pipeline](pipeline.
 `scripts/review.py prepare` for the selected comparison. When it returns `scope: project`, follow
 [joint review](pipeline.md#joint-review) across the listed members, including unchanged consumers.
 Use the actual PR target for discussions and drafts even when a fork shares its upstream's cache.
-Read or build the architecture and history notes, use `show` to inspect each pending unit, then
-`record` the evidence for it. Consult DeepWiki
+Read or build baseline architecture and history notes before recording units. Use `show` to inspect
+each pending unit, then `record` the evidence for it. Consult DeepWiki
 for unresolved public repository questions as described in the pipeline. Run the following passes
 in Codex, including a final cross-file check over all units. For a supplied patch or API-only review,
 apply the passes directly and identify any unavailable context.
@@ -49,17 +51,25 @@ apply the passes directly and identify any unavailable context.
    transitions. Review module boundaries, affected callers and migration paths. For each changed file, ask
    what requirement depends on it and what existing facility could do the job. Flag unnecessary changes
    when they create a concrete regression, duplication cost or project-rule violation.
-4. **Trace realistic scenarios.** Follow a normal case and relevant boundary, failure or retry cases from
+4. **Assess the architecture.** Follow the [change review](references/architecture-review.md) and
+   apply the [six dimensions](references/architecture-rubric.md) independently across the change.
+   Use the [exploration guide](references/architecture-exploration.md) for complex paths or diagrams.
+   Weigh intentional tradeoffs and identify the specific cost attributable to the patch.
+5. **Trace realistic scenarios.** Follow a normal case and relevant boundary, failure or retry cases from
    the public entry point through the changed code to an observable result. Inspect unchanged consumers
    and producers, including old data or configuration. Look for failures that individual hunks hide.
-5. **Verify and challenge.** Try to disprove each candidate against the base, current code, guards, callers
+6. **Verify and challenge.** Try to disprove each candidate against the base, current code, guards, callers
    and tests. Map each changed behavior to actual assertions. For a material gap give the smallest input
    and expected result a test should cover. Run targeted checks when feasible and permitted. Keep static
    evidence, observed test results and unverified assumptions distinct.
-6. **Consolidate.** Merge reports of the same root cause and remedy across passes, preserving independent
-   problems even on one line. Exclude disproved claims, personal taste and unchanged defects from new
-   findings. A newly reachable old defect belongs at the change that made it reachable. Preserve IDs when
-   processing existing feedback.
+7. **Consolidate.** Merge reports of the same root cause and remedy across passes, preserving independent
+   problems even on one line. Include newly introduced, aggravated or newly reachable issues at the change
+   responsible. Exclude disproved claims and personal taste. Keep unrelated historical debt out of patch
+   findings. Preserve IDs when processing existing feedback.
+
+After verification, [record the design assessment](references/architecture-review.md#record-the-result)
+for each changed repository. Finish the joint pass for projects. Confirm `complete: true` at the requested
+scope before reporting full coverage. For in-memory reviews apply the same checks and name any gaps.
 
 ## Deliver the review
 

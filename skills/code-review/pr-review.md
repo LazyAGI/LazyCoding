@@ -60,13 +60,21 @@ When the request is to handle received feedback, use [review follow-up](fix_bug.
    Put unanchored issues and cross-file findings in the review body. Keep each inline comment independently
    actionable. Use the requested review action, defaulting to a comment when asked to post feedback.
 3. For a GitHub preview or submission, build the [structured report](local-review.md#structured-output)
-   and render drafts from the completed comparison. The helper verifies both revisions and the diff,
+   and render drafts from the completed comparison. For a project, pass the joint run alongside
+   the member run. The helper checks review completion, verifies both revisions and the diff,
    checks the selected lines against the unsplit hunks and moves invalid anchors to the review body.
    It retains prose suggestions and adds a GitHub `suggestion` block only for a matching right-side
-   original and a concrete replacement. Inspect warnings, indentation and correctness before delivery.
+   original and a concrete replacement. The first draft includes report checks and limitations.
+   Inspect all text for suitability for the target audience, warnings and indentation before delivery.
 
    ```sh
    python3 -B "$review" render "$run" "$report" > "$drafts"
+   ```
+
+   For a project member use this command instead.
+
+   ```sh
+   python3 -B "$review" render "$run" "$report" --joint "$joint" > "$drafts"
    ```
 
 4. For an authorized submission, check the current head, conversations and host diff again before each

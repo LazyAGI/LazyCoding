@@ -52,6 +52,10 @@ def render(hunks, report, head):
     """Resolve coordinates against the original, unsplit comparison."""
     anchors = positions(hunks)
     general = [plain_suggestion(report["pr_info"]["summary"])]
+    for field in ("checks", "limitations"):
+        if report.get(field):
+            items = "\n".join(f"- {plain_suggestion(item)}" for item in report[field])
+            general.append(f"### {field.title()}\n\n{items}")
     comments = []
     warnings = []
     seen = set()
