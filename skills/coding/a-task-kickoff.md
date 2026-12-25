@@ -5,9 +5,9 @@
 
 ---
 
-## A.1 Identify the Task Type
+## A.1 Identify the changes
 
-Before writing any code, identify the task type:
+Classify each part of the request. A single delivery may combine several types.
 
 | Type | Criteria | Key Risk |
 |------|----------|----------|
@@ -18,6 +18,10 @@ Before writing any code, identify the task type:
 | Performance | Improves speed / memory / concurrency | Premature optimization, added complexity |
 | Tech Debt | Cleans up redundant or non-standard code | Scope creep, destabilizes system |
 
+For a refactor with new functionality, identify the smallest structural change the feature needs.
+Record which cases must stay equivalent, which may differ, why, and how to verify each. A requested
+feature is part of the scope even if the user calls it incidental. Keep unrelated discoveries separate.
+
 ---
 
 ## A.2 Requirement Confirmation (mandatory — do not skip)
@@ -25,14 +29,15 @@ Before writing any code, identify the task type:
 Reuse an agreed design or task handoff as confirmation of the points it covers. When confirmation
 is still needed, summarize the unresolved scope or decision using the relevant fields below.
 
-```
+```markdown
 ## Task Confirmation
 
-- Task type:        [New Feature / Bug Fix / Refactor / Enhancement / Performance / Tech Debt]
+- Changes:          [Applicable types and requirement IDs, including requested additions]
 - Goal:             [One sentence describing what needs to be done]
 - Scope:            [Which files / modules / interfaces will be modified]
-- Out of scope:     [What is explicitly excluded — prevents scope creep]
-- Acceptance criteria: [How to determine the task is done and correct]
+- Read-only:        [Unmodified consumers and versions that must still work]
+- Out of scope:     [Explicit exclusions]
+- Acceptance:       [Preserved results, intended differences, error paths and evidence]
 - Prerequisites:    [Dependencies on other PRs / branches / external services]
 ```
 
@@ -46,13 +51,14 @@ is still needed, summarize the unresolved scope or decision using the relevant f
 For tasks that touch more than 2 files or involve interface changes, reuse the applicable design
 or summarize the decisions needed before coding.
 
-```
+```markdown
 ## Design Summary
 
 - Approach:         [2-3 sentences describing the implementation strategy]
 - Interface changes: [Public functions / classes / parameters added, modified, or removed]
 - Data flow:        [How data flows, and how it differs from the current flow]
-- Risk areas:       [Where things could go wrong]
+- Migration:        [Decision moving from one module to another, real caller, retirement or compatibility condition]
+- Risk areas:       [Failure, recovery, unsupported combinations]
 - Alternatives:     [Approaches considered but rejected, and why]
 ```
 
@@ -62,18 +68,16 @@ or summarize the decisions needed before coding.
 
 ## A.4 Task Breakdown
 
-Break the task into independent sub-tasks, each of which:
-- Has a clear completion criterion
-- Can be tested independently
-- Covers no more than one logical unit (one function, one class, one module)
+Choose the smallest independently verifiable result. A change may span the entry point,
+implementation, consumer and tests. Combine them if a later step would otherwise be needed to
+make the current promise true. Keep independently deliverable work separate when that helps review.
 
-**Refactoring special rule**: confirm that existing tests correctly describe the behavior of
-the code being changed before touching anything. Never modify tests just to make them pass.
-
-**Test failure triage rule**: when a test fails after a refactor, determine the cause before
-acting:
-- If the test is **outdated** (it was testing the old design that is intentionally being
-  replaced), update the test to match the new design.
-- If the test is **correct** and the refactor broke real behavior, fix the code.
-- **Never revert a correct refactor just to make a test pass.** Reverting to satisfy a
-  stale test undoes the design work and reintroduces the problem being solved.
+- Before moving behavior, confirm the baseline version, representative inputs, externally visible
+  effects and existing assertions. Preserve coverage of supported old inputs and callers.
+- If a feature depends on moving existing behavior to a new interface, first run a real caller
+  through it. Add the feature there. For an atomic switch, verify both behaviors and their interaction
+  on the same version. Coordinate compatible releases for independently deployed consumers.
+- A failing test protecting preserved behavior calls for a code fix. Change stale internal assertions
+  only after verifying the replacement behavior and retaining any independent coverage. For an
+  approved behavior change, record the old result, new expectation and reason. Do not infer that
+  a test is obsolete from its age or a failure. Investigate unexplained differences before proceeding.

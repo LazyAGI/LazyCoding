@@ -1,4 +1,4 @@
 interface:
   display_name: "代码实现与自查"
-  short_description: "按已确认的设计和验收条件实现改动，检查接口契约并交接评审"
+  short_description: "按设计实现重构和新增功能，检查原有用法、预期变化和验收结果"
   default_prompt: "使用 $coding 按已确认的设计完成实现和验证，说明实际变更、受影响的调用方和验收结果。"

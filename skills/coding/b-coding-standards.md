@@ -13,8 +13,9 @@ existence with a concrete failure scenario.**
 
 - Do not add `isinstance` checks, null guards, or broad `try...except Exception` blocks,
   especially for conditions already guaranteed by documentation.
-- Exception catches must be specific: use `OSError`, `ValueError`, etc. Be aware of inheritance:
-  `UnicodeDecodeError` is a subclass of `OSError` — do not list both (flake8 B014).
+- Catch specific exceptions. `UnicodeDecodeError` is a subclass of `ValueError`. Catching
+  `OSError` alone misses decoding failures. If both file access and decoding can fail and
+  need the same handling, use `except (OSError, UnicodeDecodeError):`.
 - When a contract is violated, fail fast with a clear error rather than silently swallowing
   the exception and continuing.
 - Do not write dead code in `except` blocks (e.g. `if some_var:` when that variable is
@@ -22,6 +23,7 @@ existence with a concrete failure scenario.**
 - A silent `except: pass` must at minimum log `LOG.debug(...)` so the error is observable.
 
 **Legitimate exceptions** — the following always require protection:
+
 - User input (SQL injection, path traversal, XSS)
 - External API responses (structure is untrusted)
 - Concurrent shared state (race conditions)
@@ -112,18 +114,16 @@ for f in as_completed(futs, timeout=30):
 - **Default arguments**: should reflect the most general call site, not be hardcoded to one
   specific caller's name.
 - **Magic numbers**: extract as named constants with a comment explaining the design intent.
-- **Interface changes**: when modifying a public function signature, update all call sites
-  atomically — never leave the codebase in a state where only some callers are updated.
+- **Interface changes**: update jointly released callers together. For independent releases,
+  support the agreed version combinations during migration. Keep callers outside the edit scope
+  untouched and verify them against the new provider.
 - **Find all call sites before touching a signature**: before changing a function name,
   removing a parameter, or altering return type, run a project-wide search (e.g.
-  `grep -r "function_name" --include="*.py"`) and list every call site. Only then make
-  the change. Do not rely on IDE "find usages" alone — it may miss dynamic calls or
-  string-based dispatch.
-- **Interface simplicity over flexibility**: prefer one canonical calling convention over
-  multiple equivalent ones. When a singular form (`xxx`) and a plural form (`xxxs`) both
-  exist for the same concept, keep only the plural form and remove the singular. When both
-  `id` and `name` are accepted for the same lookup, pick one and remove the other. Dual
-  interfaces double the maintenance surface and introduce ambiguity at call sites.
+  `rg 'function_name'`) and trace dynamic registration, external consumers and supported formats
+  that a text or IDE search can miss.
+- **Interface simplicity**: use one canonical implementation. Route required legacy spellings
+  or formats through a thin adapter. Remove an alias only when its users have migrated and the
+  supported versions allow removal. Avoid fallback to an old implementation after a new one fails.
 
 **Examples:**
 
@@ -188,8 +188,8 @@ username = record.name
 
 ## B.5 Code Cleanliness
 
-- **Remove dead code**: functions / constants / mapping entries with no callers, branches
-  commented "reserved for future use" with no actual usage.
+- **Remove dead code**: retire obsolete branches, unused symbols and duplicate rules as their
+  last supported use moves. Check indirect callers and configuration first.
 - **Remove redundant exception types** (flake8 B014): do not list a subclass alongside its
   parent in the same `except` tuple.
 - **Comments explain "why", not "what"**: the code itself should make the "what" obvious.
@@ -319,9 +319,10 @@ x = x + 1  # offset for 1-based line numbers in GitHub API
 
 ## B.7 Architecture and Design
 
-- **Shared contracts**: when callers need interchangeable implementations, identify the common
-  behavior and reuse an existing interface or define a minimal Protocol, ABC or base class.
-  Check the benefits for real callers before introducing another abstraction.
+- **Shared interfaces**: keep one owner for each decision. Reuse an existing interface when
+  callers need interchangeable implementations. If necessary, define a minimal Protocol, ABC
+  or base class. Keep selection at registration or construction when that avoids repeated
+  dispatch. Check what real callers would have to reimplement without the new layer.
 - **Justify every change**: every modification must be able to answer "why does this need to
   change here?" Avoid unnecessary refactoring, over-engineering, or changes that violate
   framework conventions.

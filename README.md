@@ -6,11 +6,11 @@ Start with the task the user requested. Each skill is usable on its own.
 
 | Task | Skill | Evidence to carry forward |
 | --- | --- | --- |
-| Explain or critique a running system | [code-understanding](skills/code-understanding/SKILL.md) | Source version, entry points, data flow, contracts and gaps |
-| Decide how a proposed change should work | [technical-design-writing](skills/technical-design-writing/SKILL.md) | Chosen design, assumptions and acceptance criteria |
-| Plan delivery | [plan-and-orchestrate](skills/plan-and-orchestrate/SKILL.md) | Scoped steps, dependencies and verification |
-| Implement an agreed change | [coding](skills/coding/SKILL.md) | Actual diff, affected callers and check results |
-| Review the diff or PR | [code-review](skills/code-review/SKILL.md) | Verified findings and fixes to recheck |
+| Explain or critique a running system | [code-understanding](skills/code-understanding/SKILL.md) | Source version, existing behavior, callers and coverage gaps |
+| Design a new system, refactor or extension | [technical-design-writing](skills/technical-design-writing/SKILL.md) | Responsibilities, behavior to preserve or change, migration and acceptance criteria |
+| Plan delivery | [plan-and-orchestrate](skills/plan-and-orchestrate/SKILL.md) | Independently verifiable milestones, dependencies and cleanup |
+| Implement an agreed change | [coding](skills/coding/SKILL.md) | Actual diff, affected callers, regression and feature checks |
+| Review the diff or PR | [code-review](skills/code-review/SKILL.md) | Verified findings, missed requirements and checks to repeat |
 
 The three architecture workflows share [six review dimensions](skills/code-review/references/architecture-rubric.md).
 The existing system, a proposal and a patch each have their own evidence and scope.
@@ -21,8 +21,9 @@ To use a Codex skill, copy its complete directory into `.agents/skills/` in your
 `~/.agents/skills/` for your account. Include its references, templates and interface metadata.
 [Codex skill discovery](https://developers.openai.com/codex/skills/)
 
-Each skill bundles the guides it needs for standalone installation. When editing the shared guides
-in `skills/code-review/references/`, copy the updated files to the matching paths in the other skills.
+Each skill bundles the guides it needs for standalone installation. Update the architecture guides
+in `skills/code-review/references/` and the [Chinese writing guide](skills/technical-design-writing/references/chinese-writing.md)
+in `technical-design-writing`. Copy updated guides to the matching paths in the other skills.
 Run `python3 -B -m unittest discover -s tests` to check the packaged copies and review helper.
 
 ### [Code understanding](skills/code-understanding/SKILL.md)
@@ -42,6 +43,10 @@ Request a plan only, resume an existing one, or coordinate implementation and ha
 Use `$technical-design-writing` to draft or review a design doc, RFC, or architecture decision record.
 Full designs go through independent reviews of the architecture and then the implementation details.
 The skill includes templates for AI infrastructure and agent systems.
+
+For Chinese notices, meeting minutes, reports and how-to guides, the same skill follows the
+[Chinese writing guide](skills/technical-design-writing/references/chinese-writing.md) directly.
+All five skills apply it when writing or revising Chinese documents.
 
 ### Coding (`skills/coding/`)
 

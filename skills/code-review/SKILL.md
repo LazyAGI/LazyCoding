@@ -3,14 +3,17 @@ name: code-review
 description: >-
   Use Codex for local Git, commit, branch and PR/MR code review, multi-repository projects, fork-aware caching,
   review.json export, inline suggestions and triaging, fixing or replying to review comments.
-  适用于代码变更及其架构合理性评审、多仓联合审查、提交前自查、审查 PR、处理或回复评审意见、修复 review 问题。
+  适用于代码变更和架构评审、对照设计检查重构与新增功能、多仓联合审查、提交前自查、审查 PR、处理或回复评审意见、修复 review 问题。
 ---
 
 # Code review with Codex
 
 Use the current Codex session for analysis, verification and fixes. Git supplies the source snapshots.
 For a remote review, use the connected host integration or its authenticated CLI to read or publish feedback.
-Match the user's language, defaulting to Chinese when unspecified.
+Match the user's language, defaulting to Chinese. Before drafting or reviewing Chinese documents,
+reports, comments or replies, read [中文文档写作规范](references/chinese-writing.md).
+Reread the complete output. Preserve quoted feedback, code, requirement strength and the
+machine-readable schema. Check published instructions against the actual behavior in scope.
 Use `$code-understanding` for a walkthrough or critique of an existing system without a change to
 review. Use `$technical-design-writing` for a proposed design or RFC.
 
@@ -42,7 +45,8 @@ apply the passes directly and identify any unavailable context.
 1. **Establish context.** Pin the comparison as described in the chosen procedure. Read applicable
    repository and directory guidance, the requested behavior, nearby code and tests. Identify entry points,
    ownership and dependencies. When available, consult relevant past reviews for recurring project rules
-   and current threads for already reported problems. Prefer current contracts over historical preferences.
+   and current threads for already reported problems. Check the latest agreed scope, including any
+   read-only consumers. Apply the requirements for this stage, accounting for later revisions.
 2. **Inspect every hunk.** Check additions and deletions, defaults, branches, error paths, concurrency,
    resource lifetime, cost and compatibility. Follow imports to manifests, optional dependencies and supported
    versions. Compare relevant lint, type and test results with the baseline when available. Track possible
@@ -51,6 +55,8 @@ apply the passes directly and identify any unavailable context.
    transitions. Review module boundaries, affected callers and migration paths. For each changed file, ask
    what requirement depends on it and what existing facility could do the job. Flag unnecessary changes
    when they create a concrete regression, duplication cost or project-rule violation.
+   Trace each requirement due under the user's instructions, design or plan to its public entry
+   point, implementation and check. Look for missing work even if the expected file has no diff.
 4. **Assess the architecture.** Follow the [change review](references/architecture-review.md) and
    apply the [six dimensions](references/architecture-rubric.md) independently across the change.
    Use the [exploration guide](references/architecture-exploration.md) for complex paths or diagrams.
@@ -84,6 +90,9 @@ or `maintainability`.
 - `suggestion` — an optional improvement with a specific benefit.
 
 Close with the reviewed scope and revision, checks run, coverage gaps and any inaccessible material.
+When reviewing against a design, report unmet commitments separately if there is no attributable
+change. Cite the requirement and evidence in `checks`, and unresolved evidence in `limitations`.
+A completed review records coverage of the comparison. Delivery still requires the agreed checks.
 When there are no actionable findings, say so with the same scope and verification limits.
 For JSON output follow the [report contract](local-review.md#structured-output).
 For publication follow the [posting procedure](pr-review.md#publish-requested-feedback).

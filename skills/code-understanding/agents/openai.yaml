@@ -1,4 +1,4 @@
 interface:
   display_name: "代码理解与架构分析"
-  short_description: "追踪现有代码的执行路径、模块职责与跨仓契约，按需评审架构"
+  short_description: "从源码追踪调用链和跨仓依赖，核对重构影响并按需评审架构"
   default_prompt: "使用 $code-understanding 从实际入口解释这个子系统，标明关键代码位置、边界条件和待验证的假设。"

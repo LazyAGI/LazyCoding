@@ -8,7 +8,7 @@
 
 Confirm each item before committing:
 
-```
+```text
 ## Pre-Commit Self-Review
 
 Code quality:
@@ -29,13 +29,13 @@ Concurrency safety:
 [ ] Timeout values are NOT multiplied by worker count
 
 Interface and architecture:
-[ ] All call sites updated when a public interface changes
+[ ] All supported callers work, including unchanged consumers and required version combinations
 [ ] Interchangeable implementations honor the same caller-visible contract
 [ ] Every change can answer "why does this need to change here?"
 
 Testing:
 [ ] New / modified public functions have corresponding test cases
-[ ] Refactoring did not change test semantics (tests still correctly describe behavior)
+[ ] Preserved behavior is still covered. Replaced or deleted tests have a reason and any necessary successor assertions
 [ ] Edge cases and error paths are covered
 [ ] Database operations: NOT NULL constraints, unique indexes, and default values are
     satisfied for all code paths (including newly created rows, not just updates)
@@ -43,29 +43,44 @@ Testing:
 Documentation:
 [ ] Core flow / interface / return-value changes are reflected in docs
 [ ] Function names and parameter names in docs match the implementation
+[ ] Chinese documents have been reread for clarity, consistent terminology, formatting and accuracy
+[ ] Documented steps, arguments, expected results and error recovery match the behavior checked
 ```
 
 ---
 
 ## C.2 Task-Type-Specific Checks
 
-**Bug Fix:**
+Apply each relevant check. Trace every requirement due now to its implementation, actual consumer
+and acceptance result. Look for omitted work even when the expected file has no diff. For mixed
+changes, also verify the combined path and recheck affected defaults. Record missing evidence
+separately. A plan or POC alone cannot demonstrate the behavior of the shipped implementation.
+
+### Bug fix
+
 - Does the fix change only what is necessary, with no unrelated modifications?
 - Is there a regression test that covers the bug scenario?
 - Is the root cause addressed, not just the symptom?
 
-**Refactor:**
-- Is the behavior identical before and after (all tests pass)?
-- Are all paths touched by the refactor covered by tests?
-- Does the refactor genuinely improve readability / maintainability, or is it just a different style?
+### Refactor
 
-**Performance Optimization:**
+- Do supported old inputs, error paths and side effects still match the verified baseline?
+- For a planned cutover, has the real caller switched? Is the old decision removed or delegated
+  for a known caller with a retirement condition? Are the old tests' useful assertions still covered?
+- What duplication, dependencies or maintenance cost did the change remove? Verify each agreed
+  size limit from its original baseline to the specified milestone. Count all in-scope changes,
+  including features and fixes shipped together, even when reporting their cost separately.
+
+### Performance optimization
+
 - Is there profiling data justifying the optimization?
 - Is there benchmark data showing the improvement?
 - Does the optimization introduce new complexity or maintenance burden?
 
-**New Feature:**
-- Are all acceptance criteria from the Task Confirmation covered?
+### New feature or enhancement
+
+- Does the shipped entry point exercise the change under its intended configuration? Check it
+  against an independent expectation, including interactions with existing functionality.
 - Are edge cases and error paths handled?
 - Is the new feature consistent in style with the existing codebase?
 
@@ -73,11 +88,13 @@ Documentation:
 
 ## C.3 Review Diff Baseline
 
-- Always diff against the target branch (usually `main`), not the previous commit.
-- Only review changes actually introduced by the current PR; do not report pre-existing issues
-  on unmodified lines.
-- If a pre-existing issue is on a modified path and trivial to fix, fix it in passing; if
-  complex, record it as tech debt but do not block the current PR.
+- Review the complete diff against the agreed target. Also check the stage delta when the
+  handoff specifies a separate starting point.
+- Limit patch findings to introduced, worsened or newly reachable issues. Record unrelated
+  existing problems separately when relevant.
+- Fix an incidental issue only within the agreed scope and applicable decision rules. Verify it
+  as a separate fix. A pure refactor must preserve behavior. A small diff alone never authorizes
+  a change to defaults, public behavior or a read-only dependency.
 
 ---
 
