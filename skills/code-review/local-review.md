@@ -34,6 +34,11 @@ the index and working tree against an empty starting state. For committed snapsh
 `git show "$head:$path"` and `git grep` at that revision to avoid mixing in unrelated edits.
 Preserve the index and worktree. Check that selected contents still match before reporting.
 
+For multiple cycles pin the same base SHA. Check that the resolved `fork_sha` matches the
+requested starting point. If it differs, establish the intended comparison before counting coverage.
+For uncommitted fixes include the working tree on the next full review. Preserve an external
+[recoverable snapshot](references/review-cycle.md#measure-results) before edits when commits are prohibited.
+
 Prepare the selected comparison with the [review pipeline](pipeline.md) and run the
 [review passes](SKILL.md#review-passes) directly in the current Codex session. If the user supplies
 a standalone CLI review, verify its findings against the selected snapshot.
@@ -62,6 +67,8 @@ member. Keep repository-relative anchors and identify other affected members in 
   scope and change summary. Identify dirty snapshots in the scope. Use `null` for unavailable revisions.
   Summarize verified paths and relevant architecture checks in `checks`, and missing evidence in
   `limitations`, even on a clean review. Keep the internal six-dimension record in its checkpoint.
+- Keep the raw candidate IDs and their dispositions in the [task ledger](fix_bug.md#collect-and-track-every-item).
+  Reconcile every confirmed ID with the report, including issues without a valid inline position.
 - Assign a unique integer `id` to each issue. Use the repository-relative `file` from the review unit.
   Set `line` to the one-based final line, `side` to `RIGHT` for additions or `LEFT` for deletions.
   For a range use the first line as `start_line`. Use `null` for a single line's `start_line` and for

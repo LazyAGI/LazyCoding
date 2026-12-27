@@ -167,14 +167,14 @@ def architecture(cache, revision):
     return target
 
 
-def related_api(index, path, diff):
+def related_api(index, path, diff, limit=40):
     words = set(re.findall(r"\b\w+\b", diff))
     hits = []
     for file, symbols in index["symbols"].items():
         for line, name, signature in symbols:
             if name.rsplit(".", 1)[-1] in words:
                 hits.append((file != path, file, line, signature))
-    return [f"{file}:{line} {sig}" for _, file, line, sig in sorted(hits)[:40]]
+    return [f"{file}:{line} {sig}" for _, file, line, sig in sorted(hits)[:limit]]
 
 
 def fetch_comments(repo, number):

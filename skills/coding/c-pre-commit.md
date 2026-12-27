@@ -15,7 +15,8 @@ Code quality:
 [ ] No broad except Exception (unless explicitly justified)
 [ ] No dead code (unused functions, constants, imports)
 [ ] No magic numbers (extracted as named constants)
-[ ] No duplicated logic (extracted into shared helpers)
+[ ] Shared rules reuse one implementation where appropriate. Independent checks have a reason.
+[ ] Static warnings traced to real callers, retained uses or verified removals
 [ ] Comments explain "why", not "what"
 
 Conciseness and readability:
@@ -60,16 +61,23 @@ separately. A plan or POC alone cannot demonstrate the behavior of the shipped i
 
 - Does the fix change only what is necessary, with no unrelated modifications?
 - Is there a regression test that covers the bug scenario?
-- Is the root cause addressed, not just the symptom?
+- Does the patch remove the root cause at every linked location? Recheck the latest revision
+  before each edit. Reproduce the old failure, verify adjacent paths and inspect the final diff.
+  Reopen any previously verified issue that fails again.
 
 ### Refactor
 
 - Do supported old inputs, error paths and side effects still match the verified baseline?
 - For a planned cutover, has the real caller switched? Is the old decision removed or delegated
   for a known caller with a retirement condition? Are the old tests' useful assertions still covered?
+- For removed or parameterized tests, map old inputs and assertions to retained coverage.
+  Verify discovery, skips, failure cases and the independent expected result.
 - What duplication, dependencies or maintenance cost did the change remove? Verify each agreed
   size limit from its original baseline to the specified milestone. Count all in-scope changes,
   including features and fixes shipped together, even when reporting their cost separately.
+  Compute additions, deletions and net lines between endpoints per language and purpose.
+  Check untracked files and moves. Keep meaningful tests and readable formatting. Explain any
+  growth against an optimization goal and flag unmet hard limits.
 
 ### Performance optimization
 
@@ -100,7 +108,9 @@ separately. A plan or POC alone cannot demonstrate the behavior of the shipped i
 
 ## C.4 Version Control
 
-- Each commit addresses one specific concern; do not mix unrelated changes.
+- Commit and push only as authorized. For local-only work preserve a recoverable external copy
+  of the starting state including index differences and untracked files before cleanup.
+- Each commit addresses one specific concern.
 - Commit message format: `type(scope): short description`
   where `type` is one of `feat` / `fix` / `refactor` / `perf` / `docs` / `test` / `chore`.
 - Run lint before committing (`make lint-only-diff` or equivalent) and ensure no new lint

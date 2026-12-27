@@ -28,13 +28,20 @@ described in [PR review](pr-review.md). Preparation reads Git objects without sw
 | One commit against its first parent | `--commit SHA` |
 | GitHub PR with local objects and authenticated `gh` | `--pr 'owner/repo#42' --history 5` |
 
+For an independent cycle, add `--new-cycle TASK N` to the chosen scope and supply each
+`--basis FILE` and `--require ID` from the plan. Read the [cycle workflow](references/review-cycle.md)
+before preparing. It extends each step below. Use the same options with `--resume-cycle TASK N`
+for interruptions and the final input check. A new cycle isolates notes, progress and history.
+Previous ordinary runs still use the original cache and flags.
+
 Use the returned repository `run` path as `$run` below. For a [joint review](#joint-review), take
 each member's own `run` from `repos`. Retain these paths for handoff. Check `metadata` for binary files,
 renames and mode changes needing separate inspection. Review units carry original old and new line
 numbers, with a dash for an absent side. The header names the source hunk. Use the row numbers for
 comments. A unit packs up to 30 hunks of one file and layer within `--budget` (default 60,000 characters).
 Oversized hunks use windows of at most 1,200 rows with up to 30 rows of overlap. An indivisible long line gets its
-own window. Reduce the budget when tool output would be truncated.
+own window. Count raw ranges before splitting. In a cycle, read `show "$run" checklist` and start
+`scan "$run"` on a matching checkout. Keep the tool logs with the inventory. Reduce the budget when tool output would be truncated.
 
 The private local cache lives under `$XDG_CACHE_HOME/lazycoding/code-review/v1` or
 `~/.cache/lazycoding/code-review/v1`. It contains numbered diff excerpts, context, feedback and review
@@ -110,7 +117,7 @@ python3 -B "$review" prepare --compare catalog main HEAD --compare client origin
    changed contract through direct and transitive consumers, including unchanged callers, serialization
    and version skew. Apply the same six dimensions at the affected boundaries. Record the cross-repository
    findings or the checks that cleared them with `record "$joint" cross`. This requires all three
-   project notes and every member's review. Check `status "$joint"` for `complete: true`. Resolve
+   project notes and every member's review, including cycle coverage for unchanged consumers. Check `status "$joint"` for `complete: true`. Resolve
    `missing_context`, `incomplete_members` and `cross_pending` as indicated. Use the final `checkpoint`
    path for handoff. In read-only mode perform these checks in memory. `--unit N` numbers units
    across members in manifest order.
@@ -134,7 +141,8 @@ python3 -B "$review" prepare --compare catalog main HEAD --compare client origin
    For GitHub forks sample merged PRs from the canonical upstream. Exclude the current PR only
    when its repository also matches. Each PR refreshes on its update timestamp. Local reviews
    reuse the latest saved synthesis in the same scope. Set `--history 0` to skip history.
-   Always fetch the current discussion independently for a PR.
+   For a PR, fetch the discussion separately. Delay this until the independent pass has been archived
+   when using cycles. In a blind replay keep the discussion out of the assessment.
 3. Reuse existing notes where applicable. Check the current source for exceptions. Treat historical
    comments, cached notes and wiki text as evidence subject to verification.
 
@@ -162,9 +170,10 @@ local code and mention any remaining uncertainty. [DeepWiki MCP](https://docs.de
 Resolve `missing_context` before recording unit evidence. The helper requires `arch` for each
 repository and `rules` when a history sample exists. For an empty baseline, document the absence
 of prior code and the scope inspected. For each pending number, read the unit, relevant baseline
-signatures and saved context. Trace the actual source and callers. Record the verified candidates or
-a brief account of the checks that
-found none. Use a quoted heredoc for literal notes. For example, for a hypothetical first unit,
+signatures and saved context. The first 40 signatures are hints. Inspect `related_omitted` and
+`skipped_large_sources`, search for private and indirect references on both revisions and trace
+unchanged callers. Check the actual results of each changed function, including deleted definitions.
+Record the candidates, their counterexamples and remaining questions, or the checks that found none. Use a quoted heredoc for literal notes. For example, for a hypothetical first unit,
 
 ```sh
 python3 -B "$review" show "$run" 1
@@ -182,12 +191,15 @@ python3 -B "$review" show "$run" findings
    [architecture review](references/architecture-review.md) across the entire change and record
    `design` using its JSON example. Include metadata-only changes such as a rename. An unchanged
    checkout supplies context only. Use `show "$run" findings` to read back the evidence and assessment.
-2. Reconcile candidates across the [review passes](SKILL.md#review-passes), check coverage and
-   current threads, then run `status "$run"`. A repository is complete when the required notes,
+2. Reconcile all [review passes](SKILL.md#review-passes). For cycles, finish the omission check,
+   retain candidates before filtering, inspect the scan and `record "$run" coverage` using the
+   [evidence template](references/review-cycle.md#record-evidence). Only then check earlier feedback.
+   Verify `review_complete` on members and the joint run. For ordinary reviews check threads and run `status "$run"`. A repository is complete when the required notes,
    units and applicable design assessment are present. Projects additionally require the
    [joint review](#joint-review). A completed record can still contain findings and limitations.
 3. Repeat preparation after interruption or before delivery. Revisions, diff contents, review budget
-   and history sample select the run. Changed baseline notes reopen affected units. Editing unit
+   and history sample select the ordinary run. A changed input invalidates cycle recovery. A new
+   independent cycle repeats every pass on the full comparison. Changed baseline notes reopen affected units. Editing unit
    evidence reopens the design assessment. Changed member evidence or assessments reopen the joint
    pass. Resume the returned run, including older reviews that still need `design`. Report any
    outstanding checks and the limits they impose. For in-memory reviews apply the same criteria.

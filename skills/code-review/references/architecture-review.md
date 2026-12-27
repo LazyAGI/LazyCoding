@@ -10,7 +10,14 @@ or cross-cutting flows. Keep the baseline in `arch` and the assessment of this c
 2. Apply the [six dimensions](architecture-rubric.md) separately to the change as a whole. Go deeper
    where a public interface, state owner, dependency, serialization format, default, migration,
    concurrency rule or resource lifetime changes. For a local change briefly explain unaffected
-   dimensions. Use the current session. A SubAgent may help when necessary.
+   dimensions. For abstraction, find every implementation of the same decision and compare its
+   inputs, guarantees and change reasons. For data models, compare duplicate representations,
+   ownership, conversion and memory use. At boundaries, check validation, wrappers, registries,
+   language bindings and test-only uses. For evolution, verify migration dates, old callers and
+   removal conditions. For complexity, compare reuse with local code, dependency costs and
+   measured line changes. For consistency, check similar entry points and shared fixtures against
+   the same assertions. Keep independent reference algorithms and necessary boundary checks.
+   Use the current session. A SubAgent may help when necessary.
 3. Follow a realistic case and an exception through the affected boundaries. Challenge candidates
    against the base, guards, tests, old data and the benefits of the chosen design. For a claimed
    improvement, compare with the simplest alternative that satisfies the same constraints.
@@ -18,7 +25,11 @@ or cross-cutting flows. Keep the baseline in `arch` and the assessment of this c
    decision was removed or delegated. Identify remaining callers and removal conditions.
    Compare preserved cases against a valid baseline, fixes against a reproducer and the intended
    result, and additions against an independent expectation. Check interactions. A new test-only
-   entry point cannot demonstrate that the shipped path works.
+   entry point cannot demonstrate that the shipped path works. Before merging tests, map each old
+   assertion to its replacement, including negative, boundary and regression cases. Before removing
+   a suspected dead path, check the build, exported API, historical inputs and dynamic dispatch.
+   Distinguish missing integration from obsolete code. Cite the checks that justify keeping or
+   removing it and the callers that now reuse the implementation.
 4. Keep a finding only for a newly introduced, worsened or newly reachable issue. Identify the
    changed decision, evidence on both sides of the boundary, concrete impact and smallest remedy.
    For a worsened issue, describe the incremental cost. Report unrelated debt separately only on

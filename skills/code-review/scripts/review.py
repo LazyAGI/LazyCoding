@@ -19,6 +19,13 @@ from review_context import (
     related_api,
     save,
 )
+from review_depth import (
+    checklist,
+    current_coverage,
+    inventory,
+    open_cycle,
+    validate_coverage,
+)
 from review_diff import batches, parse_patch
 from review_identity import identity
 from review_output import render
@@ -30,6 +37,7 @@ from review_project import (
     fingerprint,
     joint_run,
 )
+from review_scan import scan
 
 DIFF = [
     "-c",
@@ -142,8 +150,12 @@ def collect(args, upstream=None):
     snapshot_info.update(identity(args.pr, upstream, args.read_only))
     units = []
     metadata = []
+    if args.new_cycle or args.resume_cycle:
+        snapshot_info.update(checkout=str(Path.cwd()), inventory=[])
     for layer, patch in patches.items():
         hunks, other = parse_patch(patch)
+        if "inventory" in snapshot_info:
+            snapshot_info["inventory"].extend(inventory(layer, hunks, snapshot_info))
         metadata.extend({"layer": layer, "change": item} for item in other)
         units.extend({"layer": layer, **unit} for unit in batches(hunks, args.budget))
     return {**snapshot_info, "metadata": metadata}, units
@@ -234,13 +246,18 @@ def prepare(args):
         return read_only_result(project, snapshots, units, args.unit)
     if project:
         bind_dependencies(members, snapshots)
+    cycle = None
+    if args.new_cycle or args.resume_cycle:
+        root, cycle = open_cycle(root, args, project, snapshots)
+        for info in snapshots.values():
+            info["cycle"] = cycle
     states = {}
     for name, member in members.items():
         with checkout(member["path"]):
             states[name] = persist(root, selected[name], snapshots[name], units[name])
     if not project:
         return states[None]
-    run = joint_run(root, project, states)
+    run = joint_run(root, project, states, cycle)
     result = status(run)
     for name, state in states.items():
         if "warning" in state:
@@ -304,9 +321,14 @@ def project_status(run, manifest, include_findings):
         checkpoints[name] = state["checkpoint"]
         members[name] = {**member, **state}
     # A revised contract, unit or design assessment reopens the joint pass.
-    version = fingerprint([notes, checkpoints, findings, designs])
+    inputs = [notes, checkpoints, findings, designs]
+    if "cycle" in manifest:
+        inputs.append({key: state.pop("coverage", None) for key, state in members.items()})
+        inputs.append({key: state["coverage_path"] for key, state in members.items()})
+    version = fingerprint(inputs)
     path = run / "checkpoints" / version / "findings.json"
-    incomplete = [name for name, member in members.items() if not member["complete"]]
+    incomplete = [name for name, member in members.items()
+                  if not member.get("review_complete", member["complete"])]
     cross = read_note(path, "cross") if not missing and not incomplete else None
     result = {
         "run": str(run),
@@ -319,6 +341,8 @@ def project_status(run, manifest, include_findings):
         "cross_pending": cross is None,
         "complete": cross is not None,
     }
+    if "cycle" in manifest:
+        result["review_complete"] = result["complete"]
     if include_findings:
         result["notes"] = notes
         result["designs"] = designs
@@ -360,6 +384,10 @@ def status(run, include_findings=False):
         "design_pending": design_pending,
         "complete": not pending and not missing and not design_pending,
     }
+    if "cycle" in manifest:
+        current_coverage(run, result, [notes, findings, design])
+        if include_findings and result["review_complete"]:
+            result["coverage"] = load(Path(result["coverage_path"]))
     if include_findings:
         result["checkpoint"] = folder.name
         result["findings"] = findings
@@ -390,7 +418,15 @@ def record(run, name):
     note = sys.stdin.read().strip()
     if not note:
         raise ValueError("Provide review findings or context on stdin")
-    if name == "design" and manifest["scope"] != "project":
+    if name == "coverage" and "inventory" in manifest:
+        state = status(run)
+        if not state["complete"] or not state["scan_complete"]:
+            raise ValueError("Finish the review checkpoints and static scans first")
+        assert_current(state)
+        note = json.loads(note)
+        validate_coverage(manifest, note)
+        path = Path(state["coverage_path"])
+    elif name == "design" and manifest["scope"] != "project":
         state = status(run, include_findings=True)
         require_inputs(state)
         if not (state["units"] or state["metadata"]):
@@ -412,6 +448,10 @@ def show(run, name):
     if name == "findings":
         return status(run, include_findings=True)
     manifest = load(run / "manifest.json")
+    if "inventory" in manifest and name == "checklist":
+        return checklist(manifest)
+    if "inventory" in manifest and name == "coverage":
+        return status(run, True).get("coverage")
     path = note_path(run, manifest, name)
     previous = read_note(path)
     if not name.isdigit():
@@ -427,12 +467,49 @@ def show(run, name):
 
     unit = load(run / f"unit-{int(name)}.json")
     index = load(Path(manifest["index"]))
-    unit["baseline_api"] = related_api(index, unit["path"], unit["diff"])
+    hits = related_api(index, unit["path"], unit["diff"], limit=None)
+    unit["baseline_api"] = hits[:40]
+    unit["related_omitted"] = max(0, len(hits) - 40)
     notes, _ = read_context(context_paths(manifest))
     unit.update(notes)
     if previous is not None:
         unit["previous_findings"] = previous
     return unit
+
+
+def assert_current(state):
+    """A scan reads live files. Match them to the prepared comparison on both sides of a scan."""
+    for path, expected in state["cycle"]["basis"].items():
+        if digest(Path(path).read_bytes().decode("utf-8", "surrogateescape")) != expected:
+            raise ValueError("The review basis changed. Prepare a new cycle.")
+    with checkout(state["checkout"]):
+        scope = state["scope"]
+        if scope in ("pr", "branch", "commit", "context"):
+            if revision("HEAD") != state["head_sha"] or git("status", "--porcelain", "--untracked-files=all"):
+                raise ValueError("Use a clean checkout of the prepared head for this scan")
+            return
+        if scope == "staged" and (git(*DIFF, "--") or git("ls-files", "--others", "--exclude-standard")):
+            raise ValueError("A staged scan needs a checkout matching the index")
+        live, _ = snapshot(argparse.Namespace(
+            pr=None, commit=None, base=state["base_sha"] if scope == "worktree" else None,
+            head=None, worktree=scope == "worktree", staged=scope == "staged", context_only=False,
+        ))
+        if any(live[key] != state[key] for key in live):
+            raise ValueError("Checkout changed. Prepare a new cycle.")
+
+
+def scan_run(run, database, cpd, full):
+    run = run.resolve()
+    manifest = load(run / "manifest.json")
+    if "inventory" not in manifest:
+        raise ValueError("Scan the member run of an independent cycle")
+    save(run / "scan.json", {"complete": False})
+    assert_current(manifest)
+    with checkout(manifest["checkout"]):
+        results = scan(run, manifest, database, cpd, full)
+    assert_current(manifest)
+    save(run / "scan.json", results)
+    return results
 
 
 def draft(run, report_path, joint=None):
@@ -444,8 +521,10 @@ def draft(run, report_path, joint=None):
     require_inputs(state)
     if state["design_pending"]:
         raise ValueError("Record the design assessment before rendering")
+    if not state.get("review_complete", True):
+        raise ValueError("Finish the cycle coverage first")
     # Project and standalone reviews share the v1 manifest format and use separate cache roots.
-    if run.resolve().match("projects/*/repos/*/runs/*") and not joint:
+    if (run.resolve().match("projects/*/repos/*/runs/*") or state.get("cycle", {}).get("project")) and not joint:
         raise ValueError("Supply the project's completed review with --joint")
     if joint:
         project = status(joint)
@@ -481,6 +560,11 @@ def main():
     commands = parser.add_subparsers(dest="action", required=True)
     prep = commands.add_parser("prepare", help="Snapshot the requested Git changes")
     prep.set_defaults(context_only=False)
+    cycles = prep.add_mutually_exclusive_group()
+    for option in ("--new-cycle", "--resume-cycle"):
+        cycles.add_argument(option, nargs=2, metavar=("TASK", "N"))
+    prep.add_argument("--basis", type=Path, action="append", default=[], help="Plan or rules to fingerprint")
+    prep.add_argument("--require", action="append", default=[], help="Requirement to check, repeatable")
     prep.add_argument("--project", type=Path, help="Project directory or explicit project.json")
     prep.add_argument("--member", help="Focus a project review on one member")
     prep.add_argument(
@@ -505,18 +589,28 @@ def main():
     )
     prep.add_argument("--read-only", action="store_true", help="Print numbered units without caching")
     prep.add_argument("--unit", type=int, help="Print one unit in read-only mode, starting at 1")
-    for command in ("status", "show", "record", "render"):
+    for command in ("status", "show", "record", "render", "scan"):
         sub = commands.add_parser(command)
         sub.add_argument("run", type=Path)
         if command in ("show", "record"):
             sub.add_argument(
-                "name", help="Unit number, arch, rules, contracts, design/cross (record), findings (show)"
+                "name", help="Unit number, arch, rules, contracts, design/cross, findings, checklist or coverage"
             )
+        if command == "scan":
+            sub.add_argument("--compdb", type=Path)
+            sub.add_argument("--cpd", action="store_true", help="Also run PMD CPD")
+            sub.add_argument("--full", action="store_true", help="Scan all supported languages in this checkout")
         if command == "render":
             sub.add_argument("report", type=Path)
             sub.add_argument("--joint", type=Path, help="Completed project run for a member review")
     args = parser.parse_args()
     if args.action == "prepare":
+        if args.new_cycle or args.resume_cycle:
+            if args.read_only:
+                prep.error("Independent cycles require a writable review cache")
+            args.history = 0
+        elif args.basis or args.require:
+            prep.error("Use --basis and --require with an independent cycle")
         if args.unit is not None and not args.read_only:
             prep.error("--unit requires --read-only")
         if args.pr and not re.fullmatch(r"[\w.-]+/[\w.-]+#[1-9]\d*", args.pr):
@@ -528,6 +622,9 @@ def main():
         return prepare(args)
     if args.action == "status":
         return status(args.run)
+    if args.action == "scan":
+        database = args.compdb.resolve() if args.compdb else None
+        return scan_run(args.run, database, args.cpd, args.full)
     if args.action == "record":
         return record(args.run, args.name)
     if args.action == "show":
@@ -538,5 +635,5 @@ def main():
 if __name__ == "__main__":
     try:
         print(json.dumps(main(), ensure_ascii=False, indent=2))
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as exc:
         sys.exit(f"Review helper: {exc}")

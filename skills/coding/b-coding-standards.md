@@ -189,12 +189,20 @@ username = record.name
 ## B.5 Code Cleanliness
 
 - **Remove dead code**: retire obsolete branches, unused symbols and duplicate rules as their
-  last supported use moves. Check indirect callers and configuration first.
+  last supported use moves. Trace dynamic registration, plugins, exports, language bindings, build
+  targets, historical configuration, tests and side effects before removal. Compare the last
+  caller on both revisions. Connect required but unused implementations. For cleanup use project
+  checks and the applicable static scans from `$code-review`. Verify every removal at its public
+  entry point, then check related parameters, configuration, dependencies and fixtures.
 - **Remove redundant exception types** (flake8 B014): do not list a subclass alongside its
   parent in the same `except` tuple.
 - **Comments explain "why", not "what"**: the code itself should make the "what" obvious.
-- **Avoid duplication**: the same logic appearing twice should be extracted. When extracting,
-  do not over-abstract to the point of reducing readability.
+- **Compare similar implementations** when a rule appears twice. Identify who owns it and whether
+  both callers require the same inputs, behavior, validation and future changes. Reuse the mature
+  implementation first. Extract the smallest shared part if it removes repeated decisions and
+  simplifies callers. Weigh extra dependencies, copies, branching and debugging costs. Preserve
+  independent reference algorithms, distinct failure handling and necessary boundary checks.
+  Give compatibility wrappers a real caller and a condition for removal.
 
 **Examples:**
 

@@ -11,7 +11,10 @@ Use the latest explicit user instructions and the parts of the design or plan th
 Carry over requirement IDs, allowed edits, read-only consumers and acceptance checks. Classify
 each behavior in mixed work so preserved behavior and intended changes can be checked separately.
 When the user requests a review of the result, give `$code-review` the actual comparison, affected
-callers and verification results. Return confirmed issues to the relevant implementation step.
+callers and verification results. For independent assessments keep prior verdicts with the
+coordinator until the reviewer has archived the new candidates. For fixes, take each confirmed ID
+back to its implementation step. Check its current trigger, record the patch and verify every
+affected caller before marking it resolved. Keep disproofs and failed checks available for handoff.
 
 For Chinese documents, including user guides, release notes and handoffs, first read
 [中文文档写作规范](references/chinese-writing.md). Reread the complete document before delivery.
@@ -41,6 +44,6 @@ Check instructions from the reader’s starting point and preserve exact identif
 1. **Starting a task** → read `a-task-kickoff.md`. Confirm requirements and design before writing code.
 2. **Writing code** → read `b-coding-standards.md` **in full**. All sections apply
    continuously throughout coding — load once, refer back as needed.
-3. **Ready to commit** → read `c-pre-commit.md`. Walk through the checklist before pushing.
+3. **Ready to hand off** → read `c-pre-commit.md` and verify the final patch even for local-only work.
 4. **Multi-session or staged work** → read `d-large-task.md`. Reuse the current plan and handoff,
    track revisions and recheck affected results when requirements change.

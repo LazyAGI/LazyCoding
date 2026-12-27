@@ -153,7 +153,7 @@ def bind_dependencies(repos, snapshots):
             snapshots[name]["dependencies"] = {dep: versions[dep] for dep in sorted(seen - {name})}
 
 
-def joint_run(cache, project, states):
+def joint_run(cache, project, states, cycle=None):
     repos = {}
     graph = {}
     baselines = {}
@@ -176,6 +176,8 @@ def joint_run(cache, project, states):
             "rules": str(context / "review-rules.json"),
         },
     }
+    if cycle:
+        manifest["cycle"] = cycle
     run = cache / "reviews" / fingerprint(manifest)
     save(run / "manifest.json", manifest)
     return run

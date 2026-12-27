@@ -12,7 +12,9 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "code-review" / "scri
 sys.path.insert(0, str(SCRIPTS))
 
 from review_diff import batches, parse_patch
+from review_measure import score
 from review_output import render
+from review_scan import cpp_scans, execute
 
 PATCH = """diff --git a/report file.py b/report file.py
 --- a/report file.py
@@ -31,6 +33,52 @@ PATCH = """diff --git a/report file.py b/report file.py
 
 
 class ReviewDiffTests(unittest.TestCase):
+    def test_same_location_distinct_evidence_and_more_than_one_page(self):
+        issue = {"file": "report file.py", "side": "RIGHT", "line": 5,
+                 "severity": "normal", "category": "correctness", "problem": "bad value",
+                 "suggestion": "Validate the input"}
+        issues = [dict(issue, id=i, evidence=f"caller{i} fails") for i in range(1, 33)]
+        issues.append(dict(issues[0], id=33, line=300))
+        result = render(parse_patch(PATCH)[0], {"issues": issues, "pr_info": {"summary": "Check"}}, "head")
+        self.assertEqual([len(p["comments"]) for p in result["payloads"]], [30, 2])
+        self.assertIn("300", result["payloads"][0]["body"])
+        self.assertIn("#33", result["warnings"][0])
+        self.assertEqual(result["placements"][-1], {"id": 33, "page": 1, "body": True})
+        self.assertEqual(result["placements"][30], {"id": 31, "page": 2, "comment": 1})
+
+    def test_measure_unknown_controls_and_paired_losses(self):
+        results = score({
+            "positive": ["a", "b", "c"], "negative": ["x", "y", "z"],
+            "cases": {"one": ["a"], "two": ["b", "c"]},
+            "runs": {
+                "before": {"hits": ["a", "a"], "false_alarms": [], "unknown": ["x", "y", "z"]},
+                "after": {"hits": ["b", "c"], "false_alarms": ["x"], "unknown": ["y"],
+                          "stages": {"candidates": ["a", "b", "c"], "confirmed": ["b", "c"],
+                                     "visible": ["b", "c"]}},
+            },
+        })
+        self.assertIsNone(results["before"]["fpr"])
+        self.assertEqual(results["after"]["fpr"], 0.5)
+        self.assertEqual(results["after"]["recall"], 2 / 3)
+        self.assertEqual(results["after"]["macro_recall"], 0.5)
+        self.assertEqual(results["after"]["lost"], ["a"])
+        self.assertEqual(results["after"]["stages"]["confirmed"]["lost"], ["a"])
+        self.assertEqual(results["after"]["gained"], ["b", "c"])
+
+    def test_scan_distinguishes_findings_from_missing_units_and_tools(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / "changed.cpp"
+            path.write_text("void foo() {}")
+            db = root / "compile_commands.json"
+            db.write_text(json.dumps([{"directory": str(root), "file": "other.cpp"}]))
+            result = cpp_scans(root, db, [str(path)])
+            self.assertEqual(result["cpp"]["missing"], [str(path)])
+            self.assertFalse(execute(root, "missing", [str(root / "missing")])["ok"])
+            tool = [sys.executable, "-c", "print('warning')\nraise SystemExit(3)"]
+            self.assertTrue(execute(root, "findings", tool, (0, 3))["ok"])
+            self.assertFalse(execute(root, "failure", tool)["ok"])
+
     def test_merge_disjoint_hunks_and_check_original_positions(self):
         hunks, _ = parse_patch(PATCH)
         units = list(batches(hunks, 500))
@@ -69,6 +117,7 @@ class ReviewDiffTests(unittest.TestCase):
             self.assertIn("Use both rows.", comment["body"])
         self.assertEqual(payload["body"].count("wrong output"), 2)
         self.assertEqual(len(result["warnings"]), 5)
+        self.assertEqual(result["placements"][1], {"id": 2, "duplicate_of": 1})
 
     def test_overlap_preserves_every_line_including_a_long_one(self):
         patch = "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -0,0 +1,1600 @@\n"

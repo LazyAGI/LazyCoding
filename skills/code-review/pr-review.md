@@ -38,6 +38,8 @@ deletions, binaries and submodule updates explicitly. If material is inaccessibl
 
 ## Read discussions and review
 
+For independent reviews, collect the following discussions only after recording each fresh
+assessment. Keep a blind evaluation separate from historical labels and later repairs.
 Use the integration's paginated review threads or fetch all pages with the API. Include inline comments
 and replies, overall reviews and relevant conversation comments. Use thread metadata for resolved or
 outdated status when available. The rendered PR page can hide older conversations.
@@ -65,6 +67,8 @@ When the request is to handle received feedback, use [review follow-up](fix_bug.
    checks the selected lines against the unsplit hunks and moves invalid anchors to the review body.
    It retains prose suggestions and adds a GitHub `suggestion` block only for a matching right-side
    original and a concrete replacement. The first draft includes report checks and limitations.
+   Check `placements` against every report ID. Verify page and comment numbers, body entries and
+   any exact duplicates. Inspect the original evidence when two items have the same location.
    Inspect all text for suitability for the target audience, warnings and indentation before delivery.
 
    ```sh

@@ -77,6 +77,10 @@ make the current promise true. Keep independently deliverable work separate when
 - If a feature depends on moving existing behavior to a new interface, first run a real caller
   through it. Add the feature there. For an atomic switch, verify both behaviors and their interaction
   on the same version. Coordinate compatible releases for independently deployed consumers.
+- For a repair batch, keep the stable issue ID, starting version, trigger, counterexample and
+  expected outcome. Check the current code just before editing. When commits are prohibited,
+  keep a private recoverable starting copy outside the repository. Identify existing helpers,
+  independent reference code and the last supported caller before planning any deletion.
 - A failing test protecting preserved behavior calls for a code fix. Change stale internal assertions
   only after verifying the replacement behavior and retaining any independent coverage. For an
   approved behavior change, record the old result, new expectation and reason. Do not infer that

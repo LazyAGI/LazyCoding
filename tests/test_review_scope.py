@@ -15,9 +15,11 @@ sys.path.insert(0, str(SCRIPTS))
 
 import deepwiki
 import review
+import review_ledger
+import review_measure
+import review_scan
 from review_identity import host_root, remote_id
 from review_project import checkout
-
 
 DESIGN = {
     "evidence": "jobs.py:1 jobs() returns a new integer constant.",
@@ -87,6 +89,223 @@ class ScopeTests(unittest.TestCase):
             self.helper(self.root, "record", run, str(number), note="Checked jobs() consumers")
         if member["design_pending"]:
             self.helper(self.root, "record", run, "design", note=json.dumps(DESIGN))
+
+    def complete_cycle(self, repo, member):
+        run = member["run"]
+        self.finish_member(member)
+        with patch.object(review_scan, "python_scans", return_value={}):
+            result = self.helper(repo, "scan", run)
+        self.assertTrue(result["complete"])
+        self.assertFalse(self.helper(repo, "status", run)["review_complete"])
+        template = self.helper(repo, "show", run, "checklist")["template"]
+        for key, value in template.items():
+            if isinstance(value, str):
+                template[key] = "Checked jobs() callers and defaults"
+            elif isinstance(value, dict) and key != "manual":
+                template[key] = dict.fromkeys(value, "Confirmed via jobs()")
+        template["probes"] = [{"case": "empty queue", "expected": "2", "evidence": "jobs.py:1"}]
+        if template["requirements"]:
+            missing = {**template, "requirements": {}}
+            with self.assertRaisesRegex(ValueError, "requirements"):
+                self.helper(repo, "record", run, "coverage", note=json.dumps(missing))
+        self.helper(repo, "record", run, "coverage", note=json.dumps(template))
+        self.assertTrue(self.helper(repo, "status", run)["review_complete"])
+        return result
+
+    def test_cycle_recovery_requires_unchanged_inputs_and_real_evidence(self):
+        repo = self.repo("jobs")
+        (repo / "jobs.py").write_text("def jobs(): return 2\n")
+        (repo / "caller.py").write_text("from jobs import jobs\nprint(jobs())\n")
+        plan = self.root / "plan.md"
+        plan.write_text("Empty queue")
+        options = ["--basis", str(plan), "--require", "empty"]
+        original = self.helper(repo, "prepare", "--new-cycle", "demo", "1", *options)
+        scan = self.complete_cycle(repo, original)
+        log = Path(scan["tools"]["references"]["log"])
+        self.assertIn("caller.py", log.read_text())
+        args = ["prepare", "--resume-cycle", "demo", "1", *options]
+        self.assertTrue(self.helper(repo, *args)["review_complete"])
+        new = self.helper(repo, "prepare", "--new-cycle", "demo", "2", *options)
+        self.assertEqual(original["cycle"]["snapshot"], new["cycle"]["snapshot"])
+        self.assertNotEqual(original["run"], new["run"])
+        self.assertEqual(new["pending"], [1, 2])
+        self.assertEqual(new["missing_context"], ["arch"])
+        log.unlink()
+        self.assertFalse(self.helper(repo, *args)["review_complete"])
+        (Path(original["run"]) / "scan.json").write_text("{")
+        self.assertFalse(self.helper(repo, *args)["scan_complete"])
+        plan.write_text("New behavior")
+        with self.assertRaisesRegex(ValueError, "inputs changed"):
+            self.helper(repo, *args)
+        with self.assertRaisesRegex(ValueError, "basis changed"):
+            self.helper(repo, "scan", new["run"])
+
+    def test_project_cycle_invalidates_cross_when_member_changes(self):
+        self.project()
+        state = self.helper(self.root, "prepare", "--new-cycle", "project", "1")
+        joint = state["run"]
+        for field in ("arch", "contracts", "rules"):
+            self.helper(self.root, "record", joint, field, note="jobs API")
+        for member in state["repos"].values():
+            self.complete_cycle(self.root, member)
+        self.helper(self.root, "record", joint, "cross", note="Callers consume jobs()")
+        self.assertTrue(self.helper(self.root, "status", joint)["review_complete"])
+        core = state["repos"]["core"]["run"]
+        self.helper(self.root, "record", core, "1", note="New finding")
+        self.assertFalse(self.helper(self.root, "status", joint)["review_complete"])
+        (self.root / "core" / "jobs.py").write_text("def jobs(): return 3\n")
+        with self.assertRaisesRegex(ValueError, "inputs changed"):
+            self.helper(self.root, "prepare", "--resume-cycle", "project", "1")
+
+    def test_cycle_counts_unsplit_ranges_and_deleted_functions(self):
+        repo = self.repo("jobs")
+        (repo / "jobs.py").unlink()
+        (repo / "extra.py").write_text("def task():\n" + "    value = 3\n" * 1250)
+        (repo / "broken.py").write_text("def bad(\n")
+        state = self.helper(repo, "prepare", "--new-cycle", "jobs", "1")
+        plan = self.helper(repo, "show", state["run"], "checklist")
+        self.assertEqual(plan["lines"], 1253)
+        self.assertEqual(plan["min_probes"], 13)
+        self.assertEqual(len(plan["template"]["manual"]), 1)
+        self.assertEqual({name.split("/")[1] for name in plan["template"]["functions"]}, {"jobs", "task"})
+        self.assertGreater(state["units"], 3)
+        (repo / "extra.py").write_text("pass\n")
+        with self.assertRaisesRegex(ValueError, "Checkout changed"):
+            self.helper(repo, "scan", state["run"])
+
+    def test_collectives_require_asymmetric_input_checks(self):
+        repo = self.repo("jobs")
+        (repo / "jobs.py").write_text(
+            "def jobs(x, enabled):\n"
+            "    ready = enabled and x is not None\n"
+            "    if ready:\n"
+            "        dist.all_gather(x)\n"
+        )
+        state = self.helper(repo, "prepare", "--new-cycle", "peers", "1")
+        plan = self.helper(repo, "show", state["run"], "checklist")
+        self.assertEqual(plan["files"]["1"]["communication"], ["RIGHT:4"])
+        evidence = plan["template"]
+        self.assertEqual(set(evidence["guards"]), {"1/2: enabled", "1/2: x is not None"})
+        for key, value in evidence.items():
+            if isinstance(value, str):
+                evidence[key] = "checked"
+        with self.assertRaisesRegex(ValueError, "mixed_inputs"):
+            evidence["participants"]["1"]["decisions"] = "x selects all_gather"
+            review.validate_coverage(state, evidence)
+        evidence["participants"]["1"].update(mixed_inputs="Unequal flags", evidence="One participant waits")
+        evidence["files"]["1"] = "jobs.py:4"
+        evidence["functions"]["1/jobs"] = "jobs calls all_gather"
+        evidence["guards"]["1/2: enabled"] = "The group shares the same setting"
+        with self.assertRaisesRegex(ValueError, "x is not None"):
+            review.validate_coverage(state, evidence)
+        evidence["guards"]["1/2: x is not None"] = "One participant may have no input"
+        evidence["probes"] = [{"case": "missing input", "expected": "all skip", "evidence": "one waits"}]
+        review.validate_coverage(state, evidence)
+
+    def test_pure_rename_requires_metadata_and_language_scan(self):
+        repo = self.repo("jobs")
+        git(repo, "mv", "jobs.py", "queue.py")
+        state = self.helper(repo, "prepare", "--staged", "--new-cycle", "rename", "1")
+        self.assertEqual(state["units"], 0)
+        self.assertTrue(state["design_pending"])
+        plan = self.helper(repo, "show", state["run"], "checklist")
+        self.assertEqual(plan["template"]["metadata"], {"1": ""})
+        with patch.object(review_scan, "python_scans", return_value={}) as scan:
+            self.helper(repo, "scan", state["run"])
+            self.assertEqual(scan.call_args.args[1], ["queue.py"])
+        (repo / "queue.py").write_text("pass\n")
+        with self.assertRaisesRegex(ValueError, "matching the index"):
+            self.helper(repo, "scan", state["run"])
+        self.assertFalse(self.helper(repo, "status", state["run"])["scan_complete"])
+
+    def test_snapshot_preserves_index_moves_and_untracked_lines(self):
+        repo = self.repo("jobs")
+        start, end = self.root / "start", self.root / "end"
+        with checkout(repo):
+            (repo / "extra.py").write_text("answer = 1\n")
+            git(repo, "add", "extra.py")
+            (repo / "extra.py").write_text("answer = 2\n")
+            review_measure.snapshot(start)
+            (repo / "jobs.py").rename(repo / "other.py")
+            (repo / "extra.py").unlink()
+            (repo / "test_f.cpp").write_text("void test() {}\n")
+            review_measure.snapshot(end)
+        self.assertIn("answer = 1", (start / "index.patch").read_text())
+        self.assertEqual((start / "files" / "extra.py").read_text(), "answer = 2\n")
+        git(self.root, "clone", "-q", str(repo), "recovered")
+        recovered = self.root / "recovered"
+        git(recovered, "apply", "--cached", "--binary", str(start / "index.patch"))
+        for source in (start / "files").iterdir():
+            (recovered / source.name).write_bytes(source.read_bytes())
+        self.assertEqual(git(recovered, "show", ":extra.py"), "answer = 1")
+        self.assertEqual((recovered / "extra.py").read_text(), "answer = 2\n")
+        result = review_measure.compare(start, end, {})
+        self.assertEqual(result["moves"], {"jobs.py": "other.py"})
+        self.assertEqual(result["groups"]["test"]["C/C++"]["added"], 1)
+        self.assertEqual(result["source"], {"added": 1, "deleted": 1, "net": 0})
+        (start / "files" / "extra.py").write_text("changed")
+        with self.assertRaisesRegex(ValueError, "Snapshot changed"):
+            review_measure.compare(start, end, {})
+
+    def test_ledger_tracks_reopened_decisions_and_retries(self):
+        report = self.root / "report.json"
+        defect = {"problem": "Incorrect value", "severity": "medium", "category": "correctness",
+                  "file": "jobs.py", "line": 2, "suggestion": "Fix it", "evidence": "Expected 2"}
+        report.write_text(json.dumps({"issues": [defect, dict(defect, line=10)]}))
+        ledger = self.root / "task.json"
+
+        def run(*args, events=None):
+            with (
+                patch.object(sys, "argv", ["ledger", str(ledger), *map(str, args)]),
+                patch.object(sys, "stdin", io.StringIO(json.dumps(events))),
+            ):
+                return review_ledger.main()
+
+        def event(action, revision="v1", **kwargs):
+            return {"id": "1.1/local/1", "action": action, "revision": revision, "evidence": action, **kwargs}
+
+        args = ["ingest", "--report", report, "--cycle", 1, "--round", 1, "--revision", "v1"]
+        self.assertEqual(run(*args), run(*args))
+        original = report.read_text()
+        report.write_text(json.dumps({"issues": []}))
+        with self.assertRaisesRegex(ValueError, "different input"):
+            run(*args)
+        report.write_text(original)
+        decisions = [event("reject", counterevidence="Guard at entry"),
+                     event("duplicate", id="1.1/local/2", related="1.1/local/1")]
+        self.assertEqual(run("apply", events=decisions), run("apply", events=decisions))
+        self.assertEqual(run("status", "--cycle", 1, "--target", 4)["depth"]["shortfall"], 4)
+        with self.assertRaises(ValueError):
+            run("apply", events=[event("reopen")])
+        self.assertTrue(run("status")["rounds"]["1.1"]["round_complete"])
+        failed = [event("reopen", new_evidence="Other caller bypasses guard"),
+                  event("confirm", counterevidence="Only first path guarded"),
+                  event("fix", "v2", patch="p1", before="v1"), event("failed", "v2")]
+        self.assertFalse(run("apply", events=failed)["rounds"]["1.1"]["round_complete"])
+        with self.assertRaisesRegex(ValueError, "retry_reason"):
+            run("apply", events=[event("verify", "v2")])
+        finish = ["finish", "--cycle", 1, "--revision", "v3", "--checks", "logs",
+                  "--regression", "tests", "--patch-review", "diff"]
+        with self.assertRaises(ValueError):
+            run(*finish)
+        run("apply", events=[event("fix", "v3", patch="p2", before="v2"), event("verify", "v3")])
+        run(*finish)
+        acceptance = ["accept", "--cycles", 1, "--acceptance", "all", "--scans", "ok", "--revision"]
+        with self.assertRaises(ValueError):
+            run(*acceptance, "v2")
+        self.assertTrue(run(*acceptance, "v3")["accepted"])
+        self.assertEqual(run("status", "--cycle", 1, "--target", 4)["depth"]["candidates"], 1)
+        run("export", self.root, "--cycle", 1, "--round", 1)
+        self.assertEqual(len(json.loads((self.root / "mapping.json").read_text())), 2)
+        self.assertEqual(json.loads((self.root / "review.json").read_text())["stats"]["normal"], 1)
+        report.write_text(json.dumps({"issues": [dict(defect, line=55)]}))
+        run("ingest", "--report", report, "--cycle", 2, "--round", 1, "--revision", "v3")
+        repeated = event("duplicate", "v3", id="2.1/local/1", related="1.1/local/1")
+        second = run("apply", events=[repeated])
+        self.assertEqual(second["distinct"], 1)
+        self.assertTrue(second["rounds"]["2.1"]["round_complete"])
+        self.assertFalse(run("apply", events=[event("reopen", "v4", new_evidence="Regression")])["accepted"])
+        self.assertFalse(run("status")["rounds"]["2.1"]["round_complete"])
 
     def test_design_requires_context_and_current_unit_evidence(self):
         repo = self.repo("jobs")

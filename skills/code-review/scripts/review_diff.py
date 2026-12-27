@@ -27,6 +27,7 @@ class Hunk:
     path: str
     header: str
     rows: list
+    old_path: str = ""
 
 
 def filename(header):
@@ -68,7 +69,7 @@ def parse_patch(patch):
                 new += raw[0] != "-"
             if old != int(left) + int(removed or 1) or new != int(right) + int(added or 1):
                 raise ValueError(f"Incomplete patch at {path}: {lines[start]}")
-            hunks.append(Hunk(path, lines[start], rows))
+            hunks.append(Hunk(path, lines[start], rows, old_path))
     return hunks, metadata
 
 

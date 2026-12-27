@@ -58,7 +58,8 @@ def render(hunks, report, head):
             general.append(f"### {field.title()}\n\n{items}")
     comments = []
     warnings = []
-    seen = set()
+    seen = {}
+    placements = []
     for issue in report["issues"]:
         key = (
             issue["file"],
@@ -66,21 +67,27 @@ def render(hunks, report, head):
             issue.get("start_line"),
             issue.get("line"),
             issue["category"],
+            issue["severity"],
             issue["problem"].strip(),
             issue["suggestion"].strip(),
+            issue.get("evidence", "").strip(),
         )
         if key in seen:
-            warnings.append(f"#{issue['id']} duplicate finding")
+            placements.append({"id": issue["id"], "duplicate_of": seen[key]})
+            warnings.append(f"#{issue['id']} duplicate finding, retained in source report")
             continue
-        seen.add(key)
+        seen[key] = issue["id"]
         body = plain_suggestion(
             f"**[{issue['severity']}] [{issue['category']}]** {issue['problem']}\n\n"
             f"{issue.get('evidence', '')}\n\n**Suggestion**\n\n{issue['suggestion']}"
         )
         comment = inline_comment(issue, body, anchors, warnings)
         if comment:
+            placements.append({"id": issue["id"], "page": len(comments) // 30 + 1,
+                               "comment": len(comments) % 30 + 1})
             comments.append(comment)
         else:
+            placements.append({"id": issue["id"], "page": 1, "body": True})
             location = issue["file"] or "General"
             if issue.get("line"):
                 location += f":{issue['line']}"
@@ -92,4 +99,4 @@ def render(hunks, report, head):
         payloads.append(
             {"commit_id": head, "event": "COMMENT", "body": body, "comments": comments[start : start + 30]}
         )
-    return {"warnings": warnings, "payloads": payloads}
+    return {"warnings": warnings, "payloads": payloads, "placements": placements}
