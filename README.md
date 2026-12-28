@@ -35,8 +35,8 @@ labels and arrows against the evidence.
 
 ### [Plan and orchestrate](skills/plan-and-orchestrate/SKILL.md)
 
-Use `$plan-and-orchestrate` to turn a complex task into a phased plan with acceptance criteria.
-Request a plan only, resume an existing one, or coordinate implementation and handoffs between agents.
+Use `$plan-and-orchestrate` to estimate the critical path, choose stage checks and coordinate delivery.
+Request a plan only, resume existing work or adjust the schedule as actual costs become clear.
 
 ### [Technical design writing](skills/technical-design-writing/SKILL.md)
 
@@ -50,14 +50,15 @@ All five skills apply it when writing or revising Chinese documents.
 
 ### Coding (`skills/coding/`)
 
-End-to-end coding workflow: task kickoff → coding standards → pre-commit checklist.
+Use `$coding` to implement a change and verify the affected behavior. Read relevant sections as needed.
 
 | Skill | Description |
 |-------|-------------|
-| [SKILL.md](skills/coding/SKILL.md) | Entry point — module index and usage guide |
-| [a-task-kickoff.md](skills/coding/a-task-kickoff.md) | Requirement confirmation, technical design, task breakdown |
-| [b-coding-standards.md](skills/coding/b-coding-standards.md) | 9 quality rules (B.1–B.9) with Bad/Good examples — load in full during coding |
-| [c-pre-commit.md](skills/coding/c-pre-commit.md) | Self-review checklist, task-type checks, version control |
+| [SKILL.md](skills/coding/SKILL.md) | Scope, workflow and guide selection |
+| [a-task-kickoff.md](skills/coding/a-task-kickoff.md) | Baselines, first checks and experiment costs |
+| [b-coding-standards.md](skills/coding/b-coding-standards.md) | Implementation choices, reuse and performance priorities |
+| [c-pre-commit.md](skills/coding/c-pre-commit.md) | Test levels, evidence reuse and final checks |
+| [d-large-task.md](skills/coding/d-large-task.md) | Staged migrations, review fixes and short handoffs |
 
 ### [Code review](skills/code-review/SKILL.md)
 

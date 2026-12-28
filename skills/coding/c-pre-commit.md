@@ -1,121 +1,77 @@
-# C. Pre-Commit Checklist
+# C. Verification and handoff
 
-> Read this module **before committing**. Walk through each section to catch issues early.
+Keep the assertions that protect supported behavior. Choose what to run for the current edit
+separately from what must pass on the delivery version. Mandatory checks, safety requirements
+and user-specified repetition take priority.
 
----
+## Choose checks
 
-## C.1 Self-Review Checklist
+Pick checks that can expose the likely failure. Levels describe the kind of check. Select them
+directly or combine them. A level alone tells the reader little about which cases will run.
 
-Confirm each item before committing:
+| Level | Check | When it helps |
+| --- | --- | --- |
+| L0 | Syntax, compile, import, startup smoke | Quick feedback on build and wiring |
+| L1 | Focused unit test, minimal counterexample, local comparison | Fix a specific defect or verify one decision |
+| L2 | Small integration through real callers | Check data flow, module interaction and user-visible effects early |
+| L3 | Full regression and representative real scenarios | Major cutover, broad or uncertain impact, agreed delivery checkpoint |
+| L4 | Scale, stress, endurance or formal performance tests | A specific risk, scale-dependent failure or required certification |
 
-```text
-## Pre-Commit Self-Review
+Start with the cheapest discriminating case. Use enough scale to reproduce a scale-dependent
+failure. For high-cost runs, identify the decision, expected duration, resource needs and pass
+criteria first. Schedule full suites at meaningful milestones. Run every required check at the
+agreed point, even when a cheaper test passed.
 
-Code quality:
-[ ] No broad except Exception (unless explicitly justified)
-[ ] No dead code (unused functions, constants, imports)
-[ ] No magic numbers (extracted as named constants)
-[ ] Shared rules reuse one implementation where appropriate. Independent checks have a reason.
-[ ] Static warnings traced to real callers, retained uses or verified removals
-[ ] Comments explain "why", not "what"
+Use the plan’s names for user-visible behaviors. For a small change a sentence is enough.
+When choices differ, show development and pre-delivery coverage side by side. A full run covers
+the agreed cases, configurations, scales and repetitions within the named scope. For a focused
+run, say what stays, what is omitted, why, what could go wrong and what triggers a wider run.
+Label reused, deferred and untested cases explicitly. Explain changes to the plan and their
+consequences before reducing coverage. Get the user's decision before relaxing a required check.
 
-Conciseness and readability:
-[ ] No deeply nested if-else (used early return where possible)
-[ ] Similar conditional branches merged into a single path
-[ ] Functions are ≤20 lines (complex logic extracted into helpers)
-[ ] No function has more than 4 positional parameters without grouping
+## Recheck what changed
 
-Concurrency safety:
-[ ] Shared objects are constructed independently per thread
-[ ] Timeout values are NOT multiplied by worker count
+- Reproduce the original failure, correct the root cause, then rerun the trigger and affected
+  callers. If a test fails unexpectedly, check its inputs and expectation against the requirement.
+  Locate the first difference. Retry when new evidence, a changed condition or a required
+  sampling protocol justifies it.
+- Follow dependencies in both directions. For example, a local formatting fix may need a focused
+  output check. A change to a shared parser’s default also needs old inputs, omitted arguments,
+  error paths and dependent entry points. Widen regression for core semantics, public interfaces,
+  shared fixtures, build settings or dependencies with broad or uncertain effects.
+- Reuse a previous result only if allowed and its evidence still covers the claim. Compare relevant
+  source and build inputs, dependencies, test logic, data, configuration, environment and criteria.
+  Keep the original version and reason for reuse. Rerun affected or uncertain checks and anything
+  requiring a fresh run, independent judgment or final-version measurement.
+- When replacing tests, map old inputs and assertions to equivalent coverage or a documented
+  retirement. Verify actual discovery, filters and skips. Preserve independent expectations,
+  boundary cases and failure checks. A slow or failing test alone gives no reason to delete it.
 
-Interface and architecture:
-[ ] All supported callers work, including unchanged consumers and required version combinations
-[ ] Interchangeable implementations honor the same caller-visible contract
-[ ] Every change can answer "why does this need to change here?"
+## Check the final change
 
-Testing:
-[ ] New / modified public functions have corresponding test cases
-[ ] Preserved behavior is still covered. Replaced or deleted tests have a reason and any necessary successor assertions
-[ ] Edge cases and error paths are covered
-[ ] Database operations: NOT NULL constraints, unique indexes, and default values are
-    satisfied for all code paths (including newly created rows, not just updates)
+Review the complete in-scope diff against the agreed baseline, including local and untracked
+deliverables. Trace each due requirement to an implementation, real consumer and result, even
+if an expected file has no diff. Separate pre-existing issues from introduced or worsened ones.
 
-Documentation:
-[ ] Core flow / interface / return-value changes are reflected in docs
-[ ] Function names and parameter names in docs match the implementation
-[ ] Chinese documents have been reread for clarity, consistent terminology, formatting and accuracy
-[ ] Documented steps, arguments, expected results and error recovery match the behavior checked
-```
+Check the relevant outcomes before handoff.
 
----
+- For preserved behavior, compare supported old inputs, defaults, errors and side effects.
+  For fixes and additions, verify the independently expected change and interaction with old use.
+- Check partial failure, cleanup, retries and concurrency where relevant. For persisted data,
+  verify creation and update paths, constraints and compatibility with existing records.
+- For performance claims, compare the [complete operation](b-coding-standards.md#b7-performance)
+  under equivalent conditions. Explain material tradeoffs and unmet targets.
+- For size limits, compare the agreed endpoints. Include features and fixes delivered together.
+  Report additions, deletions and net changes by language and purpose as requested. Identify moves
+  and explain necessary growth.
+- Run applicable project checks, including required lint. Update affected documentation and
+  check public examples and commands against actual behavior.
 
-## C.2 Task-Type-Specific Checks
+Compare the promised scope with actual discovery, filters, skips and valid runs per configuration
+and scale. Report missing combinations or repetitions and their user impact first. Show fresh
+results separately from reused evidence. Resolve outstanding mandatory checks before declaring
+success. Link supporting logs.
 
-Apply each relevant check. Trace every requirement due now to its implementation, actual consumer
-and acceptance result. Look for omitted work even when the expected file has no diff. For mixed
-changes, also verify the combined path and recheck affected defaults. Record missing evidence
-separately. A plan or POC alone cannot demonstrate the behavior of the shipped implementation.
-
-### Bug fix
-
-- Does the fix change only what is necessary, with no unrelated modifications?
-- Is there a regression test that covers the bug scenario?
-- Does the patch remove the root cause at every linked location? Recheck the latest revision
-  before each edit. Reproduce the old failure, verify adjacent paths and inspect the final diff.
-  Reopen any previously verified issue that fails again.
-
-### Refactor
-
-- Do supported old inputs, error paths and side effects still match the verified baseline?
-- For a planned cutover, has the real caller switched? Is the old decision removed or delegated
-  for a known caller with a retirement condition? Are the old tests' useful assertions still covered?
-- For removed or parameterized tests, map old inputs and assertions to retained coverage.
-  Verify discovery, skips, failure cases and the independent expected result.
-- What duplication, dependencies or maintenance cost did the change remove? Verify each agreed
-  size limit from its original baseline to the specified milestone. Count all in-scope changes,
-  including features and fixes shipped together, even when reporting their cost separately.
-  Compute additions, deletions and net lines between endpoints per language and purpose.
-  Check untracked files and moves. Keep meaningful tests and readable formatting. Explain any
-  growth against an optimization goal and flag unmet hard limits.
-
-### Performance optimization
-
-- Is there profiling data justifying the optimization?
-- Is there benchmark data showing the improvement?
-- Does the optimization introduce new complexity or maintenance burden?
-
-### New feature or enhancement
-
-- Does the shipped entry point exercise the change under its intended configuration? Check it
-  against an independent expectation, including interactions with existing functionality.
-- Are edge cases and error paths handled?
-- Is the new feature consistent in style with the existing codebase?
-
----
-
-## C.3 Review Diff Baseline
-
-- Review the complete diff against the agreed target. Also check the stage delta when the
-  handoff specifies a separate starting point.
-- Limit patch findings to introduced, worsened or newly reachable issues. Record unrelated
-  existing problems separately when relevant.
-- Fix an incidental issue only within the agreed scope and applicable decision rules. Verify it
-  as a separate fix. A pure refactor must preserve behavior. A small diff alone never authorizes
-  a change to defaults, public behavior or a read-only dependency.
-
----
-
-## C.4 Version Control
-
-- Commit and push only as authorized. For local-only work preserve a recoverable external copy
-  of the starting state including index differences and untracked files before cleanup.
-- Each commit addresses one specific concern.
-- Commit message format: `type(scope): short description`
-  where `type` is one of `feat` / `fix` / `refactor` / `perf` / `docs` / `test` / `chore`.
-- Run lint before committing (`make lint-only-diff` or equivalent) and ensure no new lint
-  errors are introduced.
-
----
-
-*Goal: every commit passes the core review checklist on the first round, minimizing back-and-forth.*
+Commit and push only as authorized, following project conventions and the agreed delivery unit.
+Verify each requested delivery action. If delivery fails, resume at the failed operation and
+recheck any inputs that changed.

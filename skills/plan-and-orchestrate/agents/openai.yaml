@@ -1,4 +1,4 @@
 interface:
   display_name: "分阶段规划与实施"
-  short_description: "为开发、重构与迁移制定分阶段计划，按授权协调执行、验收和交接"
-  default_prompt: "使用 $plan-and-orchestrate 规划这个任务。说明每个阶段交付什么、如何独立验证、失败时如何恢复，并按我的要求推进。"
+  short_description: "估算关键路径耗时，按风险安排开发、验证、协作和阶段交付"
+  default_prompt: "使用 $plan-and-orchestrate 规划这个任务。先说明交付结果、预计耗时和主要风险，按用户行为列出哪些测试全量跑、哪些精简以及原因，再按我的要求推进。"

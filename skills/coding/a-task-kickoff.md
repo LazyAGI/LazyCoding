@@ -1,87 +1,51 @@
-# A. Task Kickoff
+# A. Start the task
 
-> Read this module **before starting any task**. It ensures requirements are clear, design is
-> agreed upon, and work is broken into testable units.
+Use the existing request, design or handoff. Keep a small change local. For mixed work, identify
+the outcomes that must stay equivalent, the defects to correct and the features to add. Retain
+requirement IDs and explicit exclusions when provided.
 
----
+## Find the shortest useful path
 
-## A.1 Identify the changes
+Check the current version and local edits. If cleanup or repairs could overwrite local work, first
+save a recoverable copy of the affected staged changes, working files and untracked files outside
+the checkout. Reuse a verified snapshot if available. Undo only your own changes.
 
-Classify each part of the request. A single delivery may combine several types.
+Find the public entry point, its callers, the decision being changed, existing helpers and the
+assertions that protect it. Read the relevant definitions and diff. Expand the search for dynamic
+registrations, other versions or hidden consumers when the change could affect them.
 
-| Type | Criteria | Key Risk |
-|------|----------|----------|
-| New Feature | Adds user-visible capability | Misunderstood requirements, incompatible interface design |
-| Bug Fix | Corrects known incorrect behavior | Fix introduces new bugs, no regression test |
-| Refactor | Changes code structure without changing behavior | Breaks existing functionality, tests not updated |
-| Enhancement | Extends or improves existing functionality | Coupling with existing logic, compatibility breakage |
-| Performance | Improves speed / memory / concurrency | Premature optimization, added complexity |
-| Tech Debt | Cleans up redundant or non-standard code | Scope creep, destabilizes system |
+Use focused searches and short excerpts. Capture large command output once in a file and inspect
+the first failure, relevant metrics and exit status. Reuse unchanged material across turns.
 
-For a refactor with new functionality, identify the smallest structural change the feature needs.
-Record which cases must stay equivalent, which may differ, why, and how to verify each. A requested
-feature is part of the scope even if the user calls it incidental. Keep unrelated discoveries separate.
+Work from observable results.
 
----
+| Change | First useful check |
+| --- | --- |
+| Fix | Reproduce the first wrong result with the smallest input that still triggers it. Establish the expected result independently. |
+| Refactor | Capture comparable outputs, defaults, failures and side effects on the old path, including supported data and read-only callers. |
+| Feature | Exercise a real caller with an independently expected result and a meaningful boundary or failure case. |
+| Performance | Time a representative user operation from start to usable output. Compare identical work and verify correctness. |
 
-## A.2 Requirement Confirmation (mandatory — do not skip)
+For a feature built on a refactor, verify the existing behavior through the new interface and
+check the combination. Use [staged delivery](d-large-task.md) when versions must coexist.
+If the design leaves a material gap, trace the proposed data flow, public interface and failure
+handling before choosing an approach. Resolve reversible details locally. Ask only about material
+choices that remain open.
 
-Reuse an agreed design or task handoff as confirmation of the points it covers. When confirmation
-is still needed, summarize the unresolved scope or decision using the relevant fields below.
+## Bound the next experiment
 
-```markdown
-## Task Confirmation
+Before an expensive build or test matrix, check prior timings or run a small representative case
+within scope. Include setup, compilation, waiting, repetitions, fixes and required final checks
+in the estimate. Reserve time for mandatory acceptance. If costs diverge, revise the remaining
+estimate and [locate the bottleneck](b-coding-standards.md#b7-performance) before scaling up.
+If the work no longer fits a hard limit, report the gap and a cheaper option promptly. Continue
+independent work while any decision to change the requirements is pending.
 
-- Changes:          [Applicable types and requirement IDs, including requested additions]
-- Goal:             [One sentence describing what needs to be done]
-- Scope:            [Which files / modules / interfaces will be modified]
-- Read-only:        [Unmodified consumers and versions that must still work]
-- Out of scope:     [Explicit exclusions]
-- Acceptance:       [Preserved results, intended differences, error paths and evidence]
-- Prerequisites:    [Dependencies on other PRs / branches / external services]
-```
+Use an existing command, fixture or direct comparison first. Decide which result would change
+the implementation and when to stop an optional experiment. A one-off check rarely needs a new
+runner, tracking database or recovery protocol. Add durable tooling only for a concrete need
+such as repeated use, costly interruption or a required deliverable. Keep checks independent
+enough to detect an incorrect implementation.
 
-> Resolve missing details from the repository and existing requirements. Ask the user when a
-> material scope or acceptance decision remains open.
-
----
-
-## A.3 Technical Design (for non-trivial tasks)
-
-For tasks that touch more than 2 files or involve interface changes, reuse the applicable design
-or summarize the decisions needed before coding.
-
-```markdown
-## Design Summary
-
-- Approach:         [2-3 sentences describing the implementation strategy]
-- Interface changes: [Public functions / classes / parameters added, modified, or removed]
-- Data flow:        [How data flows, and how it differs from the current flow]
-- Migration:        [Decision moving from one module to another, real caller, retirement or compatibility condition]
-- Risk areas:       [Failure, recovery, unsupported combinations]
-- Alternatives:     [Approaches considered but rejected, and why]
-```
-
-> Resolve changes to agreed requirements or design constraints before implementing them.
-
----
-
-## A.4 Task Breakdown
-
-Choose the smallest independently verifiable result. A change may span the entry point,
-implementation, consumer and tests. Combine them if a later step would otherwise be needed to
-make the current promise true. Keep independently deliverable work separate when that helps review.
-
-- Before moving behavior, confirm the baseline version, representative inputs, externally visible
-  effects and existing assertions. Preserve coverage of supported old inputs and callers.
-- If a feature depends on moving existing behavior to a new interface, first run a real caller
-  through it. Add the feature there. For an atomic switch, verify both behaviors and their interaction
-  on the same version. Coordinate compatible releases for independently deployed consumers.
-- For a repair batch, keep the stable issue ID, starting version, trigger, counterexample and
-  expected outcome. Check the current code just before editing. When commits are prohibited,
-  keep a private recoverable starting copy outside the repository. Identify existing helpers,
-  independent reference code and the last supported caller before planning any deletion.
-- A failing test protecting preserved behavior calls for a code fix. Change stale internal assertions
-  only after verifying the replacement behavior and retaining any independent coverage. For an
-  approved behavior change, record the old result, new expectation and reason. Do not infer that
-  a test is obsolete from its age or a failure. Investigate unexplained differences before proceeding.
+Choose [checks for this change](c-pre-commit.md#choose-checks) before editing so the baseline
+and post-change results answer the same question.
