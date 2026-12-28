@@ -83,7 +83,9 @@ apply the passes directly and identify any unavailable context.
    Record each term in a combined condition separately. Keep all triggers when merging root causes.
    For test runners, expand discovery and filters and check the effect of skips on the final result.
 6. **Verify and challenge.** Try to disprove each candidate against the base, current code, guards, callers
-   and tests. Map each changed behavior to actual assertions. For a material gap give the smallest input
+   and tests. If a test bypasses a guard, establish which caller, interface guarantee or prior
+   incident makes that state relevant. Without that evidence, do not block the change or ask
+   for another guard. Map changed behavior to assertions. For a material gap give the smallest input
    and expected result a test should cover. Run targeted checks when feasible and permitted. Keep static
    evidence, observed test results and unverified assumptions distinct. In high-recall reviews make a
    separate omission pass within this step. Target high-risk files with no findings, sibling branches,

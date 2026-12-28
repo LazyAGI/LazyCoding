@@ -14,6 +14,11 @@ Find the public entry point, its callers, the decision being changed, existing h
 assertions that protect it. Read the relevant definitions and diff. Expand the search for dynamic
 registrations, other versions or hidden consumers when the change could affect them.
 
+When a bug may originate upstream, check recent issues, maintainer replies and linked fixes
+before proposing a patch. Use only public details in external searches. Match the trigger and
+affected versions, then check whether the version in use includes the fix. A merged PR may
+still be unreleased. Link the evidence or state what you could not verify.
+
 Use focused searches and short excerpts. Capture large command output once in a file and inspect
 the first failure, relevant metrics and exit status. Reuse unchanged material across turns.
 

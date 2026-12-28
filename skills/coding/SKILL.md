@@ -1,7 +1,7 @@
 ---
 name: coding
 description: >-
-  Implement features, fixes, refactors and performance changes. 适用于按需求或计划开发、迁移时新增功能、定位性能瓶颈、增量验证和交付前自查。
+  Implement or verify features, fixes, refactors and performance changes. 适用于按需求或计划开发、迁移时新增功能、定位性能瓶颈、增量验证、交付前自查和独立验收。
 ---
 
 # Implement and verify a change
@@ -12,14 +12,15 @@ straight to the relevant code and the check that can expose the failure.
 
 Use these guides as needed. Read only relevant sections and revisit changed material.
 
-- [Start the task](a-task-kickoff.md) to resolve uncertainty, establish a baseline or budget costly work.
+- [Start the task](a-task-kickoff.md) to check upstream fixes, establish a baseline or budget costly work.
 - [Coding standards](b-coding-standards.md) cover interfaces, concurrency, reuse and performance.
   Follow existing patterns and keep the implementation as simple as the required behavior allows.
 - [Choose checks](c-pre-commit.md#choose-checks) before running tests. Start with a small reproducer
   and exercise the real entry point early. When one run is unexpectedly slow,
   [measure the whole path](b-coding-standards.md#b7-performance) before scaling up.
   Explain which behaviors get full or focused testing during development and before delivery.
-  Expand checks with risk and honor required fresh runs.
+  Expand checks with risk and honor required fresh runs. If a check fails,
+  [diagnose it](c-pre-commit.md#diagnose-a-failed-check) before editing the implementation or test.
 - [Staged work](d-large-task.md) covers migration, parallel work and handoffs. Reuse the active
   plan and continue through implementation, diagnosis, repair and verification within scope.
 - For [review fixes](d-large-task.md#handle-review-fixes), track each confirmed issue through

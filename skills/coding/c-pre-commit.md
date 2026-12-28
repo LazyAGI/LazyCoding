@@ -9,6 +9,12 @@ and user-specified repetition take priority.
 Pick checks that can expose the likely failure. Levels describe the kind of check. Select them
 directly or combine them. A level alone tells the reader little about which cases will run.
 
+Before adding a failure case, identify a path that can trigger it, a guarantee it protects or
+a past failure it reproduces. For example, if the public parser rejects a missing field,
+test that rejection. Calling a private helper with unparsed data does not by itself justify
+a second guard. Retain tests for security, concurrency and data integrity, including fault
+injection where needed.
+
 | Level | Check | When it helps |
 | --- | --- | --- |
 | L0 | Syntax, compile, import, startup smoke | Quick feedback on build and wiring |
@@ -29,12 +35,26 @@ run, say what stays, what is omitted, why, what could go wrong and what triggers
 Label reused, deferred and untested cases explicitly. Explain changes to the plan and their
 consequences before reducing coverage. Get the user's decision before relaxing a required check.
 
+## Diagnose a failed check
+
+Preserve the failing input, revision and result. Locate the first deviation from the requirement.
+Check the environment, configuration, test harness and expected result before attributing it to
+the implementation. Never weaken an assertion just to get a passing run.
+
+- **Setup or harness error.** Within scope, fix the environment, configuration or external
+  harness unless it is itself under test. Record what changed and why. Check for similar
+  setup errors, then rerun the original check and record the outcome.
+- **Implementation defect.** If the task includes repairs, reproduce the failure, fix the cause
+  and retest the trigger and affected callers. For verification alone, record the defect,
+  leave the target unchanged and continue independent checks.
+- **Blocked verification.** If a code change is the only way forward and permission covers it,
+  apply a minimal patch in an isolated copy. Record the base revision, patch and rerun results.
+  Keep the original failure or blocker visible. A pass on the copy applies only to that copy.
+  Leave the patch out of the delivery unless separately requested.
+
 ## Recheck what changed
 
-- Reproduce the original failure, correct the root cause, then rerun the trigger and affected
-  callers. If a test fails unexpectedly, check its inputs and expectation against the requirement.
-  Locate the first difference. Retry when new evidence, a changed condition or a required
-  sampling protocol justifies it.
+- Retry when new evidence, a changed condition or a required sampling protocol justifies it.
 - Follow dependencies in both directions. For example, a local formatting fix may need a focused
   output check. A change to a shared parser’s default also needs old inputs, omitted arguments,
   error paths and dependent entry points. Widen regression for core semantics, public interfaces,
