@@ -5,6 +5,9 @@ observable result and cost of maintaining the code in view.
 
 ## B.1 Validation and cleanup
 
+Before adding a defensive check or a test for a failure case, identify a reachable trigger,
+an interface contract it protects or a past failure it reproduces.
+
 Validate input at trust boundaries and enforce invariants where code owns them. Reuse established
 checks when their guarantees hold. Handle missing data, invalid input and broken internal
 assumptions according to the caller’s expectations. Catch specific failures where recovery is
