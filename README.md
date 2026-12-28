@@ -85,3 +85,8 @@ knowledge while each PR keeps its own target, revisions and draft comments.
 - **Write better code**: guide the AI to produce professional, clean, and minimal implementations
 - **Review strictly**: trace concrete failures across files and check each claim against the code
 - **Fix systematically**: triage every review comment, apply reliable fixes, reject false positives with reasoning
+
+## License
+
+LazyCoding uses the [MIT + No Capture License (MITNC-1.1)](LICENSE).
+When copying an individual skill, include the full license in the destination directory.
