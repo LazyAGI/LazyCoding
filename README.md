@@ -80,18 +80,6 @@ knowledge while each PR keeps its own target, revisions and draft comments.
 | [Pull requests](skills/code-review/pr-review.md) | `$code-review Review PR #42 in owner/repo and preview the inline comments.` |
 | [Follow-up](skills/code-review/fix_bug.md) | `$code-review Verify each issue in review.json, fix confirmed bugs, and report the tests and rejected claims.` |
 
-## Optional project guidance
-
-Teams that use `AGENTS.md` can adapt these rules to their repository.
-
-```markdown
-- Before proposing a fix or design, check relevant upstream work against the version we use.
-- Ground failure cases in a reachable path, an interface guarantee or a prior incident.
-- When a check fails, locate the first mismatch before changing code or expectations.
-- During verification, record setup fixes and keep the version under test intact.
-  Report results from a patched copy separately.
-```
-
 ## Philosophy
 
 - **Write better code**: guide the AI to produce professional, clean, and minimal implementations

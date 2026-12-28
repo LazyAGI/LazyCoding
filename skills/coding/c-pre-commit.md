@@ -9,12 +9,6 @@ and user-specified repetition take priority.
 Pick checks that can expose the likely failure. Levels describe the kind of check. Select them
 directly or combine them. A level alone tells the reader little about which cases will run.
 
-Before adding a failure case, identify a path that can trigger it, a guarantee it protects or
-a past failure it reproduces. For example, if the public parser rejects a missing field,
-test that rejection. Calling a private helper with unparsed data does not by itself justify
-a second guard. Retain tests for security, concurrency and data integrity, including fault
-injection where needed.
-
 | Level | Check | When it helps |
 | --- | --- | --- |
 | L0 | Syntax, compile, import, startup smoke | Quick feedback on build and wiring |
@@ -35,25 +29,12 @@ run, say what stays, what is omitted, why, what could go wrong and what triggers
 Label reused, deferred and untested cases explicitly. Explain changes to the plan and their
 consequences before reducing coverage. Get the user's decision before relaxing a required check.
 
-## Diagnose a failed check
-
-Preserve the failing input, revision and result. Locate the first deviation from the requirement.
-Check the environment, configuration, test harness and expected result before attributing it to
-the implementation. Never weaken an assertion just to get a passing run.
-
-- **Setup or harness error.** Within scope, fix the environment, configuration or external
-  harness unless it is itself under test. Record what changed and why. Check for similar
-  setup errors, then rerun the original check and record the outcome.
-- **Implementation defect.** If the task includes repairs, reproduce the failure, fix the cause
-  and retest the trigger and affected callers. For verification alone, record the defect,
-  leave the target unchanged and continue independent checks.
-- **Blocked verification.** If a code change is the only way forward and permission covers it,
-  apply a minimal patch in an isolated copy. Record the base revision, patch and rerun results.
-  Keep the original failure or blocker visible. A pass on the copy applies only to that copy.
-  Leave the patch out of the delivery unless separately requested.
-
 ## Recheck what changed
 
+- When a check fails, compare its inputs and expected result with the requirement. Locate the
+  first mismatch. For [verification-only tasks](#verification-only-tasks), leave the original
+  checkout unchanged. When the task includes a repair, reproduce the failure, fix the cause
+  and rerun the failing case and affected callers.
 - Retry when new evidence, a changed condition or a required sampling protocol justifies it.
 - Follow dependencies in both directions. For example, a local formatting fix may need a focused
   output check. A change to a shared parser’s default also needs old inputs, omitted arguments,
@@ -66,6 +47,22 @@ the implementation. Never weaken an assertion just to get a passing run.
 - When replacing tests, map old inputs and assertions to equivalent coverage or a documented
   retirement. Verify actual discovery, filters and skips. Preserve independent expectations,
   boundary cases and failure checks. A slow or failing test alone gives no reason to delete it.
+
+## Verification-only tasks
+
+Keep the version under test unchanged. Record the revision, input, expected result and first
+mismatch. Check the environment, configuration, harness and expectations against the requirements.
+Never weaken an assertion or skip a failing check to get a pass.
+
+- **Setup or harness error.** Within scope, fix the environment, configuration or external
+  harness unless it is itself under test. Record what changed and why. Check for similar
+  setup errors, then rerun the original check and record the outcome.
+- **Implementation defect.** Record the defect and the checks it blocks. Continue independent
+  checks on the original version.
+- **Blocked verification.** If a code change is the only way forward and permission covers it,
+  apply a minimal patch in an isolated copy. Record the base revision, patch and rerun results.
+  Keep the original failure or blocker visible. A pass on the copy applies only to that copy.
+  Leave the patch out of the delivery unless separately requested.
 
 ## Check the final change
 
